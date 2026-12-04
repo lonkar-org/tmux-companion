@@ -1089,7 +1089,35 @@ fn a_remote_session_opens_as_a_mirror_session_and_closes_with_a_detach() {
     // A detach on B: the shim ends cleanly, api@b closes, and A's client is
     // back where it came from.
     p.b.must(&p.bin, &["detach-client", "-s", &format!("={grouped}")]);
-    wait_for(10, "A's client back in here", || client_session() == "here");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while client_session() != "here" {
+        // Everything that says which link of the chain held: B's client
+        // exiting, the shim ending (its pane shows why when it didn't end
+        // cleanly), the mirror session closing, the client moving.
+        assert!(
+            Instant::now() < deadline,
+            "never: A's client back in here\nA's client is in: {:?}\nthe mirror pane says:\n{}\nA has:\n{}\nB has:\n{}\nB's clients:\n{}",
+            client_session(),
+            p.a.tmux(&p.bin, &["capture-pane", "-p", "-t", "=api@b:"]).0,
+            p.a.tmux(
+                &p.bin,
+                &[
+                    "list-panes",
+                    "-a",
+                    "-F",
+                    "#{session_name} #{pane_dead} #{pane_current_command} #{pane_pid}"
+                ]
+            )
+            .0,
+            p.b.tmux(&p.bin, &["list-sessions"]).0,
+            p.b.tmux(
+                &p.bin,
+                &["list-clients", "-F", "#{client_name} #{client_session}"]
+            )
+            .0,
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
     let (_, _, still) = p.a.tmux(&p.bin, &["has-session", "-t", "=api@b"]);
     assert!(!still, "api@b closed");
     wait_for(5, "the grouped session gone", || {
