@@ -43,7 +43,18 @@ fn skipping(name: &str, why: &str) {
 }
 
 /// Write an executable through `sh`, so no handle of this process holds it
-/// open for writing when it runs ("Text file busy").
+/// open for writing when it runs ("Text file busy"), then run it once.
+///
+/// The run is for macOS. A file this process writes carries
+/// `com.apple.provenance`, and the first exec of such a file waits for the
+/// system to assess it. With the suite's tests all writing and running their
+/// own fake ssh and bridges at once, those assessments queued for five to ten
+/// seconds, and a host's first hello, given ten, ran out: "b: no answer in
+/// 10s", in whichever remote test was unlucky, on three of four macOS CI runs
+/// on 2026-12-04. Run here, the wait comes before any deadline starts, and
+/// later execs of the file are not assessed again. With `--version` only, a
+/// nonexistent HOME and no daemon socket, so a wrapper that hands its
+/// arguments to the real binary prints a version and touches nothing.
 fn write_executable(path: &Path, content: &str) {
     use std::io::Write;
     let mut child = Command::new("sh")
@@ -63,6 +74,16 @@ fn write_executable(path: &Path, content: &str) {
         .write_all(content.as_bytes())
         .expect("writes");
     assert!(child.wait().expect("sh ends").success());
+    let _ = Command::new(path)
+        .arg("--version")
+        .env("HOME", "/nonexistent")
+        .env("TMUX_COMPANION_SOCK", "/nonexistent/d.sock")
+        .env_remove("TMUX")
+        .env_remove("TMUX_PANE")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
 }
 
 /// One machine: a tmux server and a daemon of its own.
@@ -326,7 +347,13 @@ impl Drop for Pair {
             }
             let _ = side.tmux(&self.bin, &["kill-server"]);
         }
-        let _ = std::fs::remove_dir_all(&self.dir);
+        // A failed test keeps both sides' state directories, daemon logs
+        // included: "no answer in 10s" says nothing of which side was slow.
+        if std::thread::panicking() {
+            eprintln!("kept for the failure: {}", self.dir.display());
+        } else {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
     }
 }
 
