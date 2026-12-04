@@ -644,17 +644,18 @@ fn theme_preview(row: &crate::theme::ThemeRow) -> String {
 /// `theme pick` draws in a popup like every other picker, and a popup is not a
 /// client, so a theme sourced with no target painted whichever session the
 /// server touched last. Switch project, press the key, watch the session you
-/// just left change colour.
+/// just left change colour. With more than one client attached, the one the
+/// popup was opened on, by the rule [`crate::cli::client_for_session`] has.
 fn attached_session_sync() -> Option<String> {
     let out = crate::tmux::command_sync()
-        .args(["list-clients", "-F", "#{client_session}"])
+        .args(["list-clients", "-F", crate::cli::CLIENT_SESSION_FORMAT])
         .output()
         .ok()?;
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty())
-        .map(|s| format!("{s}:"))
+    let own = std::env::var("TMUX")
+        .ok()
+        .and_then(|t| crate::cli::session_id_of_tmux_env(&t));
+    crate::cli::client_for_session(&String::from_utf8_lossy(&out.stdout), own.as_deref())
+        .map(|(_, s)| format!("{s}:"))
 }
 
 /// `tmux source-file`, honouring a target, then `@theme-file` set to the

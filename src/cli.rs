@@ -4754,31 +4754,68 @@ async fn open_with_chosen(
 /// `list-clients` rather than `display-message`, because the caller is a popup
 /// and a popup is not a client: every untargeted question it asks tmux is
 /// answered for whichever session the server touched last, which after a
-/// project switch is a session nobody is looking at. With more than one client
-/// attached this takes the first, which is the same guess tmux itself makes.
+/// project switch is a session nobody is looking at. [`attached_client`] says
+/// which client, when more than one is attached.
 async fn attached_session() -> Option<String> {
     attached_client().await.map(|(_, session)| session)
 }
 
-/// The first attached client, as its name and the session it is looking at.
+/// The attached client this process was started for, as its name and the
+/// session it is looking at.
 ///
 /// The name is what `switch-client -c` takes, and it is the client to move
 /// when the mover is a popup: `panes` needs it for the same reason
 /// `attached_session` exists.
+///
+/// With more than one client attached, the one whose session `$TMUX` names.
+/// tmux starts a popup with `$TMUX` ending in the id of the session of the
+/// client that opened it, so this is the client the key was pressed on. This
+/// took the first client in the listing, which is the oldest attached, and
+/// on a host with a second session attached somewhere (another mirror,
+/// another terminal) `prefix c` in a mirror opened its window in that other
+/// session. The first client is still the answer when `$TMUX` names no
+/// attached session, as from a shell outside tmux.
 pub(crate) async fn attached_client() -> Option<(String, String)> {
     let out = crate::tmux::command()
-        .args(["list-clients", "-F", "#{client_name}\t#{client_session}"])
+        .args(["list-clients", "-F", CLIENT_SESSION_FORMAT])
         .output()
         .await
         .ok()?;
-    String::from_utf8_lossy(&out.stdout)
+    let own = std::env::var("TMUX")
+        .ok()
+        .and_then(|t| session_id_of_tmux_env(&t));
+    client_for_session(&String::from_utf8_lossy(&out.stdout), own.as_deref())
+}
+
+/// What [`client_for_session`] reads: a client's name, its session's name
+/// and its session's id.
+pub(crate) const CLIENT_SESSION_FORMAT: &str = "#{client_name}\t#{client_session}\t#{session_id}";
+
+/// The session id `$TMUX` names, `$3` for `/tmp/tmux-501/default,4242,3`.
+///
+/// The third field is the session tmux started this process in: for a
+/// popup, the session of the client that opened it.
+pub(crate) fn session_id_of_tmux_env(tmux: &str) -> Option<String> {
+    let id = tmux.rsplit(',').next()?.trim();
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit())).then(|| format!("${id}"))
+}
+
+/// From a `list-clients` listing of name, session and session id, the
+/// client on `own`, or the first client when none is.
+pub(crate) fn client_for_session(listing: &str, own: Option<&str>) -> Option<(String, String)> {
+    let clients: Vec<(&str, &str, &str)> = listing
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
-        .find_map(|l| {
-            let (name, session) = l.split_once('\t')?;
-            Some((name.to_string(), session.to_string()))
+        .filter_map(|l| {
+            let mut f = l.splitn(3, '\t');
+            Some((f.next()?, f.next()?, f.next().unwrap_or("")))
         })
+        .collect();
+    let pick = own
+        .and_then(|own| clients.iter().find(|(_, _, id)| *id == own))
+        .or_else(|| clients.first())?;
+    Some((pick.0.to_string(), pick.1.to_string()))
 }
 
 /// The attached client's session as a tmux target, `name:`.
@@ -5647,6 +5684,36 @@ async fn run_zen(pane: Option<String>) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tmux_env_names_the_session_it_was_started_in() {
+        assert_eq!(
+            session_id_of_tmux_env("/tmp/tmux-501/default,4242,3").as_deref(),
+            Some("$3")
+        );
+        assert_eq!(session_id_of_tmux_env("/tmp/tmux-501/default,0,"), None);
+        assert_eq!(session_id_of_tmux_env(""), None);
+    }
+
+    #[test]
+    fn the_client_on_this_session_wins_over_the_first_attached() {
+        // The oldest client is on another session, which is what sent a
+        // mirror's new window there.
+        let listing = "client-1\tweb\t$0\nclient-2\tapi~vm\t$2\n";
+        assert_eq!(
+            client_for_session(listing, Some("$2")),
+            Some(("client-2".into(), "api~vm".into()))
+        );
+        assert_eq!(
+            client_for_session(listing, Some("$9")),
+            Some(("client-1".into(), "web".into()))
+        );
+        assert_eq!(
+            client_for_session(listing, None),
+            Some(("client-1".into(), "web".into()))
+        );
+        assert_eq!(client_for_session("", Some("$2")), None);
+    }
 
     #[test]
     fn only_a_print_to_a_closed_stdout_ends_quietly() {

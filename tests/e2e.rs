@@ -781,6 +781,86 @@ fn a_new_window_opens_where_the_pane_was() {
     );
 }
 
+/// prefix+c from a popup on the second of two clients opens the window in
+/// that client's session, not the first client's. The shape is a host with
+/// a mirror open: the client the key is pressed on is attached to a grouped
+/// session, `i~vm`, and an older client is on another session, `web`. The
+/// new window used to land in `web`, because the popup asked for the first
+/// attached client.
+#[test]
+fn a_new_window_from_a_popup_lands_in_the_pressing_clients_session() {
+    let Some(h) = KeyHold::start_any("newwinclient", "") else {
+        return;
+    };
+    let cfg = h.dir.join("config.toml");
+    std::fs::write(&cfg, "[project]\nzoxide = false\n").unwrap();
+    std::fs::create_dir_all(h.dir.join("state")).unwrap();
+    for (k, v) in [
+        ("TMUX_COMPANION_CONFIG", cfg.display().to_string()),
+        ("XDG_STATE_HOME", h.dir.join("state").display().to_string()),
+        (
+            "TMUX_COMPANION_SOCK",
+            h.dir.join("d.sock").display().to_string(),
+        ),
+        ("HOME", h.dir.display().to_string()),
+    ] {
+        h.inner_tmux(&["set-environment", "-g", k, &v]);
+    }
+    let bin = target_binary().display().to_string();
+    h.inner_tmux(&[
+        "bind",
+        "-n",
+        "M-c",
+        "display-popup",
+        "-E",
+        "-w",
+        "80%",
+        "-h",
+        "70%",
+        &format!("{bin} new-window"),
+    ]);
+
+    // The first client, the oldest, goes to another session.
+    h.inner_tmux(&["new-session", "-d", "-s", "web", "sleep 100000"]);
+    h.inner_tmux(&["switch-client", "-t", "=web"]);
+    h.wait_for("the first client on web", || {
+        h.inner_tmux(&["list-clients", "-F", "#{client_session}"]) == "web"
+    });
+    // A second client, on a session grouped with `i` the way a mirror's is.
+    h.inner_tmux(&["new-session", "-d", "-t", "=i", "-s", "i~vm"]);
+    let attach = format!("env -u TMUX tmux -L {} attach -t '=i~vm'", h.inner);
+    h.outer_tmux(&["new-window", "-t", "o:1", &attach]);
+    h.wait_for("the second client to attach", || {
+        h.inner_tmux(&["list-clients"]).lines().count() == 2
+    });
+    let windows = |s: &str| {
+        h.inner_tmux(&["list-windows", "-t", &format!("={s}")])
+            .lines()
+            .count()
+    };
+    let (before_i, before_web) = (windows("i"), windows("web"));
+
+    h.outer_tmux(&["send-keys", "-t", "o:1", "M-c"]);
+    h.wait_for("the new-window picker", || {
+        h.outer_tmux(&["capture-pane", "-p", "-t", "o:1"])
+            .contains("New window at")
+    });
+    h.outer_tmux(&["send-keys", "-t", "o:1", "Enter"]);
+    h.wait_for("a new window anywhere", || {
+        windows("i") + windows("web") > before_i + before_web
+    });
+    let _ = Command::new(target_binary())
+        .arg("__shutdown")
+        .env("TMUX_COMPANION_SOCK", h.dir.join("d.sock"))
+        .env_remove("TMUX")
+        .output();
+    assert_eq!(
+        (windows("i"), windows("web")),
+        (before_i + 1, before_web),
+        "the window opened in the first client's session, not the one pressed on"
+    );
+}
+
 #[test]
 fn project_builds_the_windows_the_layout_asks_for() {
     let Some(t) = Tmux::start("layout") else {

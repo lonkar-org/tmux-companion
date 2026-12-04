@@ -71,6 +71,12 @@ entry per phase of the comrades port.
   doing it (SIGSEGV in `server_client_loop`), taking every session on the
   host with them. The grouped session is now killed by a command after the
   client has gone, and `destroy-unattached` is `off` on it.
+- `prefix c` opens its window in the session of the client it was pressed
+  on. With a second client attached elsewhere on the same tmux server, the
+  window went to the oldest client's session instead: on a host, `prefix c`
+  inside a mirror opened the window in another of the host's sessions. The
+  pickers that act on the attached client (`panes`, `run`, `theme pick`)
+  had the same guess and the same fix.
 - `[window_names]` no longer takes back a name you gave by hand. A window it
   had named and you then renamed (`prefix ,`, `rename-window`) went back to
   the table's name within one pass, or to the program's name once the program
