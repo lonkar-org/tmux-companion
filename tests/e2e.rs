@@ -3129,6 +3129,59 @@ fn panes_lists_what_runs_where_and_the_bar_counts_the_agents() {
     );
 }
 
+/// A window `[window_names]` named and somebody then renamed by hand keeps
+/// the name they gave it.
+///
+/// `rename-window` turns `automatic-rename` off, which is also what the
+/// loop's own pin looks like, so a marker that said only "named here" read
+/// the hand rename as the loop's work: the next pass put the table's name
+/// back, or handed the window to tmux to rename after its program. It showed
+/// as a rename reverting a few seconds later, noticed on the next M-a.
+#[test]
+fn a_window_renamed_by_hand_keeps_its_name_after_the_loop_named_it() {
+    let Some(t) = Tmux::start("winname") else {
+        return;
+    };
+    std::fs::write(
+        t.sandbox.join("config/tmux-companion/config.toml"),
+        "[[sh_jobs.job]]\nmatch = \"^sleep$\"\nicon = \"z\"\nwindow_name = \"nap\"\n\n\
+         [window_names]\nenabled = true\ninterval_secs = 1\n",
+    )
+    .unwrap();
+    let dir = repo_with_changes(&t.sandbox);
+    t.session("alpha", &dir);
+    send_when_ready(&t, "=alpha:", "sleep 300");
+    // Any client call starts the daemon, and the daemon starts the loop.
+    let (_, err, ok) = t.run(&["status-right", &dir.display().to_string()]);
+    assert!(ok, "status-right failed:\n{err}");
+    let name = |t: &Tmux| t.tmux(&["display-message", "-p", "-t", "=alpha:", "#{window_name}"]);
+    assert!(
+        t.until(15, |t| name(t) == "nap"),
+        "the loop never named the window: {:?}",
+        name(&t)
+    );
+
+    t.must(&["rename-window", "-t", "=alpha:", "mine"]);
+    // Three passes of the loop.
+    std::thread::sleep(Duration::from_secs(4));
+    assert_eq!(name(&t), "mine", "the hand-given name was taken back");
+
+    // And when the program goes, the name is still theirs rather than handed
+    // back to tmux to rename after the shell.
+    t.must(&["send-keys", "-t", "=alpha:", "C-c"]);
+    assert!(
+        t.until(10, |t| !t.panes().iter().any(|p| p.contains("sleep"))),
+        "sleep never stopped: {:?}",
+        t.panes()
+    );
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(
+        name(&t),
+        "mine",
+        "the hand-given name was handed back to tmux"
+    );
+}
+
 /// An agent run by an interpreter is named for its script, not for the
 /// interpreter tmux reports: aider is a Python console script, which tmux
 /// calls `python3` on Linux and `Python` or `python3.N` on macOS, and

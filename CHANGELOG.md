@@ -65,6 +65,12 @@ entry per phase of the comrades port.
 
 ### Fixed
 
+- `[window_names]` no longer takes back a name you gave by hand. A window it
+  had named and you then renamed (`prefix ,`, `rename-window`) went back to
+  the table's name within one pass, or to the program's name once the program
+  ended, which showed as a rename reverting on the next window switch.
+  `@tmux-companion-named` now holds the name it gave, and a window called
+  something else is yours.
 - `doctor`'s `set-clipboard` advice for a machine with hosts names the
   config file that lists them, so the line can be traced to where it came
   from. Its tests no longer read the real config, which failed them on any

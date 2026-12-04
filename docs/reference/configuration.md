@@ -714,8 +714,11 @@ existed says.
 It won't take a name away from you. A window with `automatic-rename` off was
 pinned deliberately, by `hold_name` in a layout or by hand, and this leaves it
 alone unless it was the thing that pinned it, which it knows from a
-`@tmux-companion-named` option it sets on its own work. When a window stops
-matching, the name is handed back and tmux goes back to renaming it.
+`@tmux-companion-named` option holding the name it gave. Rename a window it
+named, with `prefix ,` or `rename-window`, and the name is yours from then: it
+is neither renamed back nor handed to tmux when the program ends. When a
+window it still names stops matching, the name is handed back and tmux goes
+back to renaming it.
 
 Off by default, because renaming somebody's windows is visible.
 

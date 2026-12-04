@@ -15,12 +15,23 @@
 //! with `automatic-rename` off was pinned deliberately, by `hold_name` in a
 //! layout or by hand, and this leaves it alone unless it was the one that
 //! pinned it.
+//!
+//! "The one that pinned it" means the name on the window is still the name
+//! this gave. `rename-window` turns `automatic-rename` off too, so a window
+//! this named and somebody then renamed by hand looks exactly like this
+//! loop's own pin; only the name tells them apart. The marker holds that
+//! name, and a window whose name has moved on is somebody else's from then.
 
 use crate::config::ShJobs;
 
-/// The window option this sets on a window it named, so a later pass can tell
-/// its own work from somebody else's.
+/// The window option this sets on a window it named, holding the name it
+/// gave, so a later pass can tell its own work from a rename since.
+///
+/// Builds before the name was kept here wrote `1`, which [`plan`] still reads.
 pub const MARKER: &str = "@tmux-companion-named";
+
+/// What builds before the name was kept wrote in [`MARKER`].
+const LEGACY_MARK: &str = "1";
 
 /// One window as tmux reports it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,8 +44,8 @@ pub struct WindowRow {
     pub command: String,
     /// Whether `automatic-rename` is on.
     pub automatic: bool,
-    /// Whether this window carries [`MARKER`].
-    pub ours: bool,
+    /// What [`MARKER`] holds on this window, empty when it is unset.
+    pub mark: String,
 }
 
 /// What a pass decides to do about one window.
@@ -44,6 +55,9 @@ pub enum Action {
     Rename(String, String),
     /// Hand it back: tmux renames it again and the marker goes.
     Release(String),
+    /// Somebody renamed it since: the marker goes and the name stays theirs,
+    /// pinned the way their rename left it.
+    Disown(String),
 }
 
 /// Parse `list-windows -a -F` in the format [`window_format`] asks for.
@@ -57,7 +71,7 @@ pub fn parse_windows(text: &str) -> Vec<WindowRow> {
                 name: f[1].to_string(),
                 command: f[2].to_string(),
                 automatic: f[3].trim() == "on" || f[3].trim() == "1",
-                ours: !f[4].trim().is_empty(),
+                mark: f[4].to_string(),
             })
         })
         .collect()
@@ -82,26 +96,56 @@ pub fn name_for(command: &str, config: &ShJobs) -> Option<String> {
         .and_then(|j| j.window_name.clone())
 }
 
+/// Whether the name on `w` is still the one this gave it.
+///
+/// A legacy `1` says only that this named it once, so it counts while the
+/// name is one the table gives: a window renamed by hand since is called
+/// something else, and one left as this named it is not.
+fn still_ours(w: &WindowRow, config: &ShJobs) -> bool {
+    if w.mark.is_empty() {
+        return false;
+    }
+    if w.mark == w.name {
+        return true;
+    }
+    w.mark == LEGACY_MARK
+        && config
+            .job
+            .iter()
+            .any(|j| j.window_name.as_deref() == Some(w.name.as_str()))
+}
+
 /// What to do about every window in one pass.
 pub fn plan(rows: &[WindowRow], config: &ShJobs) -> Vec<Action> {
     let mut out = Vec::new();
     for w in rows {
+        let ours = still_ours(w, config);
+        // Marked, and called something else since: renamed by hand, so the
+        // name is theirs. Without this the rename read as this loop's pin,
+        // and the next pass took it back.
+        if !w.mark.is_empty() && !ours {
+            out.push(Action::Disown(w.id.clone()));
+        }
         match name_for(&w.command, config) {
             Some(name) => {
                 // Somebody else pinned this name. `hold_name` in a layout does
                 // exactly this, and an editor window called `edit` should not
                 // start being called whatever the table says.
-                if !w.automatic && !w.ours {
+                if !w.automatic && !ours {
                     continue;
                 }
                 if w.name != name {
+                    out.push(Action::Rename(w.id.clone(), name));
+                } else if w.mark == LEGACY_MARK {
+                    // Already right under a legacy mark: stamp the name, so
+                    // a rename from here on is told apart by name alone.
                     out.push(Action::Rename(w.id.clone(), name));
                 }
             }
             // It matched last pass and does not now, so the name this put
             // there is stale. Handing it back is better than leaving a window
             // called `edit` with nothing running in it.
-            None if w.ours => out.push(Action::Release(w.id.clone())),
+            None if ours => out.push(Action::Release(w.id.clone())),
             None => {}
         }
     }
@@ -115,12 +159,13 @@ pub fn commands(action: &Action) -> Vec<Vec<String>> {
         Action::Rename(id, name) => vec![
             arg(&["rename-window", "-t", id, name]),
             arg(&["set-window-option", "-t", id, "automatic-rename", "off"]),
-            arg(&["set-option", "-w", "-t", id, MARKER, "1"]),
+            arg(&["set-option", "-w", "-t", id, MARKER, name]),
         ],
         Action::Release(id) => vec![
             arg(&["set-window-option", "-t", id, "automatic-rename", "on"]),
             arg(&["set-option", "-w", "-t", id, "-u", MARKER]),
         ],
+        Action::Disown(id) => vec![arg(&["set-option", "-w", "-t", id, "-u", MARKER])],
     }
 }
 
@@ -171,13 +216,14 @@ mod tests {
         }
     }
 
-    fn row(name: &str, command: &str, automatic: bool, ours: bool) -> WindowRow {
+    /// `mark` is what [`MARKER`] holds: empty for a window this never named.
+    fn row(name: &str, command: &str, automatic: bool, mark: &str) -> WindowRow {
         WindowRow {
             id: "@1".to_string(),
             name: name.to_string(),
             command: command.to_string(),
             automatic,
-            ours,
+            mark: mark.to_string(),
         }
     }
 
@@ -218,7 +264,8 @@ mod tests {
         // Renaming a window to what it is called already is a tmux call per
         // pass forever, and it fights nothing.
         let t = table(vec![entry("nvim", Some("edit"))]);
-        assert!(plan(&[row("edit", "nvim", true, false)], &t).is_empty());
+        assert!(plan(&[row("edit", "nvim", true, "")], &t).is_empty());
+        assert!(plan(&[row("edit", "nvim", false, "edit")], &t).is_empty());
     }
 
     #[test]
@@ -227,7 +274,7 @@ mod tests {
         // called `edit` on purpose should not start being called whatever the
         // table says.
         let t = table(vec![entry("nvim", Some("editor"))]);
-        assert!(plan(&[row("mine", "nvim", false, false)], &t).is_empty());
+        assert!(plan(&[row("mine", "nvim", false, "")], &t).is_empty());
     }
 
     #[test]
@@ -236,7 +283,7 @@ mod tests {
         // marker is what tells the two cases apart.
         let t = table(vec![entry("claude", Some("ai"))]);
         assert_eq!(
-            plan(&[row("edit", "claude", false, true)], &t),
+            plan(&[row("edit", "claude", false, "edit")], &t),
             vec![Action::Rename("@1".to_string(), "ai".to_string())]
         );
     }
@@ -245,7 +292,7 @@ mod tests {
     fn a_window_that_stopped_matching_is_handed_back_to_tmux() {
         let t = table(vec![entry("nvim", Some("edit"))]);
         assert_eq!(
-            plan(&[row("edit", "zsh", false, true)], &t),
+            plan(&[row("edit", "zsh", false, "edit")], &t),
             vec![Action::Release("@1".to_string())]
         );
     }
@@ -253,7 +300,91 @@ mod tests {
     #[test]
     fn a_window_nobody_here_ever_touched_is_never_released() {
         let t = table(vec![entry("nvim", Some("edit"))]);
-        assert!(plan(&[row("shell", "zsh", true, false)], &t).is_empty());
+        assert!(plan(&[row("shell", "zsh", true, "")], &t).is_empty());
+    }
+
+    #[test]
+    fn a_window_renamed_by_hand_after_this_named_it_is_left_with_its_name() {
+        // rename-window turns automatic-rename off, the same as this loop's
+        // own pin, so only the name says somebody renamed it. Read as ours, it
+        // was renamed back on the next pass, a few seconds after the rename.
+        let t = table(vec![entry("nvim", Some("edit"))]);
+        assert_eq!(
+            plan(&[row("notes", "nvim", false, "edit")], &t),
+            vec![Action::Disown("@1".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_window_renamed_by_hand_is_not_handed_back_when_its_program_ends() {
+        // Releasing it would turn automatic-rename on and tmux would call it
+        // after the shell, which is the same name lost a different way.
+        let t = table(vec![entry("nvim", Some("edit"))]);
+        assert_eq!(
+            plan(&[row("notes", "zsh", false, "edit")], &t),
+            vec![Action::Disown("@1".to_string())]
+        );
+    }
+
+    #[test]
+    fn once_disowned_a_renamed_window_is_somebody_elses_pin() {
+        let t = table(vec![entry("nvim", Some("edit"))]);
+        assert!(plan(&[row("notes", "nvim", false, "")], &t).is_empty());
+        assert!(plan(&[row("notes", "zsh", false, "")], &t).is_empty());
+    }
+
+    #[test]
+    fn a_window_handed_back_to_tmux_by_hand_is_named_again() {
+        // Somebody turned automatic-rename back on, tmux called it after the
+        // program, and the stale marker goes before the name is put back.
+        let t = table(vec![entry("nvim", Some("edit"))]);
+        assert_eq!(
+            plan(&[row("nvim", "nvim", true, "edit")], &t),
+            vec![
+                Action::Disown("@1".to_string()),
+                Action::Rename("@1".to_string(), "edit".to_string())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_legacy_mark_on_a_name_from_the_table_is_still_ours() {
+        // Builds before this kept the name wrote `1`. A window still called
+        // what the table gives is this loop's, and gets its name stamped.
+        let t = table(vec![
+            entry("nvim", Some("edit")),
+            entry("claude", Some("ai")),
+        ]);
+        assert_eq!(
+            plan(&[row("edit", "nvim", false, "1")], &t),
+            vec![Action::Rename("@1".to_string(), "edit".to_string())]
+        );
+        assert_eq!(
+            plan(&[row("edit", "claude", false, "1")], &t),
+            vec![Action::Rename("@1".to_string(), "ai".to_string())]
+        );
+        assert_eq!(
+            plan(&[row("edit", "zsh", false, "1")], &t),
+            vec![Action::Release("@1".to_string())]
+        );
+    }
+
+    #[test]
+    fn a_legacy_mark_on_a_name_the_table_never_gives_was_renamed_by_hand() {
+        let t = table(vec![entry("nvim", Some("edit"))]);
+        assert_eq!(
+            plan(&[row("notes", "nvim", false, "1")], &t),
+            vec![Action::Disown("@1".to_string())]
+        );
+    }
+
+    #[test]
+    fn disowning_only_unsets_the_marker() {
+        let joined: Vec<String> = commands(&Action::Disown("@1".into()))
+            .iter()
+            .map(|c| c.join(" "))
+            .collect();
+        assert_eq!(joined, vec![format!("set-option -w -t @1 -u {MARKER}")]);
     }
 
     #[test]
@@ -262,7 +393,7 @@ mod tests {
         let joined: Vec<String> = cmds.iter().map(|c| c.join(" ")).collect();
         assert_eq!(joined[0], "rename-window -t @1 edit");
         assert!(joined[1].contains("automatic-rename off"), "{joined:?}");
-        assert!(joined[2].contains(MARKER), "{joined:?}");
+        assert_eq!(joined[2], format!("set-option -w -t @1 {MARKER} edit"));
     }
 
     #[test]
@@ -282,9 +413,9 @@ mod tests {
 
     #[test]
     fn parsing_reads_both_spellings_of_an_option_being_on() {
-        let rows = parse_windows("@1\tedit\tnvim\ton\t\n@2\tai\tclaude\t1\t1\n");
-        assert!(rows[0].automatic && !rows[0].ours);
-        assert!(rows[1].automatic && rows[1].ours);
+        let rows = parse_windows("@1\tedit\tnvim\ton\t\n@2\tai\tclaude\t1\tai\n");
+        assert!(rows[0].automatic && rows[0].mark.is_empty());
+        assert!(rows[1].automatic && rows[1].mark == "ai");
     }
 
     #[test]

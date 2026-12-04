@@ -751,8 +751,9 @@ question_skip = [
 #
 # This will not take a name away from somebody who set one. A window with
 # automatic-rename off was pinned on purpose, by `hold_name` in a layout or by
-# hand, and this leaves it alone unless it was the thing that pinned it. When a
-# window stops matching, the name is handed back and tmux renames it again.
+# hand, and this leaves it alone unless it was the thing that pinned it. A
+# window it named and you renamed since is yours. When a window it still names
+# stops matching, the name is handed back and tmux renames it again.
 #
 # The plugins this comes from are ofirgall/tmux-window-name, which is a Python
 # daemon, and joshmedeski/tmux-nerd-font-window-name for the icon half.
