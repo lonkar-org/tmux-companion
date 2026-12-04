@@ -65,6 +65,10 @@ entry per phase of the comrades port.
 
 ### Fixed
 
+- `doctor`'s `set-clipboard` advice for a machine with hosts names the
+  config file that lists them, so the line can be traced to where it came
+  from. Its tests no longer read the real config, which failed them on any
+  machine with hosts configured.
 - `--print` into a pipe that closes early, such as `project --print |
   head`, ends quietly with status 141 instead of panicking with "failed
   printing to stdout: Broken pipe".

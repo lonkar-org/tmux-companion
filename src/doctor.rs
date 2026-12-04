@@ -82,7 +82,11 @@ pub async fn report_in(paint: &crate::picker::Paint) -> String {
     line(&mut out, "hosts", crate::hosts::doctor_state(), Tone::Plain);
     line(&mut out, "tmux", tmux_version(), Tone::Plain);
     line(&mut out, "platform", platform(), Tone::Plain);
-    out.push_str(&options_section_in(tmux_options().as_ref(), paint));
+    out.push_str(&options_section_in(
+        tmux_options().as_ref(),
+        hosts_listed_in().as_deref(),
+        paint,
+    ));
     out
 }
 
@@ -222,12 +226,29 @@ pub fn advice(options: &std::collections::HashMap<String, String>) -> Vec<Advice
     out
 }
 
+/// The config file that lists hosts, or `None` when no config lists any.
+///
+/// Read here, by the report, rather than inside the options section, so the
+/// section depends only on what it is given and its tests don't see whatever
+/// config the machine running them has.
+fn hosts_listed_in() -> Option<String> {
+    match crate::config::load() {
+        Ok((config, source)) if !config.hosts.is_empty() => Some(source.to_string()),
+        _ => None,
+    }
+}
+
 /// The options section of the report.
 ///
 /// `None` is a tmux that would not answer, which outside a server is the
-/// ordinary case and gets one line saying so.
-pub fn options_section(options: Option<&std::collections::HashMap<String, String>>) -> String {
-    options_section_in(options, &crate::picker::Paint::plain())
+/// ordinary case and gets one line saying so. `hosts_in` is the config file
+/// that lists hosts: it adds the mirror clipboard advice, and the advice
+/// names the file, so the line can be traced to the setting behind it.
+pub fn options_section(
+    options: Option<&std::collections::HashMap<String, String>>,
+    hosts_in: Option<&str>,
+) -> String {
+    options_section_in(options, hosts_in, &crate::picker::Paint::plain())
 }
 
 /// The options section, painted: what is set now in amber, because it is the
@@ -235,6 +256,7 @@ pub fn options_section(options: Option<&std::collections::HashMap<String, String
 /// thing you would copy.
 pub fn options_section_in(
     options: Option<&std::collections::HashMap<String, String>>,
+    hosts_in: Option<&str>,
     paint: &crate::picker::Paint,
 ) -> String {
     use crate::picker::Tone;
@@ -248,10 +270,14 @@ pub fn options_section_in(
         return out;
     };
     let mut advice = advice(options);
-    let has_hosts = !crate::cli::config_or_default().hosts.is_empty();
     // `off` already has its own line; this one is about `external`.
     if options.get("set-clipboard").map(String::as_str) != Some("off") {
-        advice.extend(mirror_advice(options, has_hosts));
+        advice.extend(mirror_advice(options, hosts_in.is_some()).map(|mut a| {
+            if let Some(path) = hosts_in {
+                a.why.push_str(&format!("; hosts are listed in {path}"));
+            }
+            a
+        }));
     }
     if advice.is_empty() {
         out.push_str(&format!(
@@ -702,24 +728,38 @@ mod tests {
         assert_eq!(history.fix, "set -g history-limit 50000");
     }
 
-    /// Known to fail on a machine whose own config lists `[hosts]`:
-    /// `options_section` reads the real config through
-    /// `cli::config_or_default()`, so a set `hosts` table adds the mirror
-    /// `set-clipboard external` line and the section is no longer "nothing
-    /// to suggest". CI has no config and passes. The fix is to pass
-    /// `has_hosts` in rather than read it inside `options_section_in`.
     #[test]
     fn a_tuned_tmux_gets_nothing_and_the_section_says_so() {
         let options = parse_options(TUNED);
         assert!(advice(&options).is_empty());
         assert_eq!(
-            options_section(Some(&options)),
+            options_section(Some(&options), None),
             "tmux options\n  nothing to suggest\n"
         );
         assert_eq!(
-            options_section(None),
+            options_section(None, None),
             "tmux options\n  no tmux server to ask\n"
         );
+    }
+
+    #[test]
+    fn a_tuned_tmux_with_hosts_gets_the_clipboard_line_naming_the_config() {
+        let got = options_section(
+            Some(&parse_options(TUNED)),
+            Some("/Users/me/.config/tmux-companion/config.toml"),
+        );
+        let lines: Vec<&str> = got.lines().collect();
+        assert_eq!(lines.len(), 3, "{got}");
+        assert!(
+            lines[1].starts_with("  set-clipboard external  a copy made in a mirror session"),
+            "{got}"
+        );
+        assert!(
+            lines[1]
+                .ends_with("; hosts are listed in /Users/me/.config/tmux-companion/config.toml"),
+            "{got}"
+        );
+        assert_eq!(lines[2].trim(), "set -s set-clipboard on");
     }
 
     #[test]
@@ -755,7 +795,7 @@ mod tests {
 
     #[test]
     fn the_section_lines_the_fix_up_under_the_reason() {
-        let got = options_section(Some(&parse_options("escape-time 500\nmouse off\n")));
+        let got = options_section(Some(&parse_options("escape-time 500\nmouse off\n")), None);
         let lines: Vec<&str> = got.lines().collect();
         assert_eq!(lines[0], "tmux options");
         assert_eq!(
