@@ -2786,6 +2786,18 @@ says which it chose and why.
 After a window or pane switch the bar follows in tens of milliseconds in
 either mode, and push is the sooner of the two: a median of 16 ms against 40
 for call on one idle Intel MacBook.
+.Ic [bar.dir_logos]
+gives directories of your own a glyph in the window list: a prefix of the path
+as the window shows it, such as
+.Ql ~/g/dots
+for
+.Pa ~/git-repos/dots ,
+and the text that replaces it, tried longest first before the shipped
+.Ql ~/g/ ,
+.Ql ~/b/ ,
+.Ql ~
+and
+.Ql / .
 .Ic [picker] preview
 is where every picker puts its preview pane, or
 .Ql none

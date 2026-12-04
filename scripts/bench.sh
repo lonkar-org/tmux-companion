@@ -14,9 +14,11 @@
 #   SECS       seconds of bar per arm          (default 45)
 #   OUT        directory for the json          (default /tmp)
 #   BENCH_BIN  the binary under test           (default target/release/…)
+#   OLD_BAR_REPO  the dotfiles repository the old bar's scripts are read
+#              out of; unset measures the new arm alone
 #
 # The old arm is not a reconstruction. The five-call bar comes out of the
-# mysetup repository at 18e8db9^, the commit that replaced those scripts with
+# author's dotfiles repository, $OLD_BAR_REPO, at 18e8db9^, the commit that replaced those scripts with
 # this tool, and the two pickers are the zsh ones still installed under
 # ~/.config/tmux/comrades. Neither is vendored here: they are somebody's
 # dotfiles, and a copy in this repository would drift from the original with
@@ -48,7 +50,7 @@ missing=
 have fzf     || missing="$missing fzf"
 have zoxide  || missing="$missing zoxide"
 [ -d "$HOME/.config/tmux/comrades" ] || missing="$missing ~/.config/tmux/comrades"
-[ -d "$HOME/git-repos/mysetup" ]     || missing="$missing ~/git-repos/mysetup"
+[ -d "${OLD_BAR_REPO:-}" ]           || missing="$missing OLD_BAR_REPO"
 [ -x "$HOME/go/bin/yrl" ]            || missing="$missing yrl"
 if [ -n "$missing" ]; then
   echo "the before arm needs:$missing" >&2

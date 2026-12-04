@@ -387,13 +387,13 @@ mod tests {
             },
             session: vec![
                 project(
-                    "icf-c_com",
-                    "/Users/yogesh/lonkar-org/icf-c.com",
+                    "acme_test",
+                    "/Users/me/lonkar-org/acme.test",
                     "claude --resume cfba62df-ffde-43e2-944b-5fc36aec3ed5",
                 ),
                 project(
-                    "lekhani",
-                    "/Users/yogesh/lekhani",
+                    "journal",
+                    "/Users/me/journal",
                     "claude --resume fe655371-f2f3-4d81-b635-28245507b7c8",
                 ),
                 {
@@ -401,8 +401,8 @@ mod tests {
                     // second editor, and a fixture that rounds the awkward
                     // session off is a fixture that never finds anything.
                     let mut three = project(
-                        "lonkar_org",
-                        "/Users/yogesh/lonkar-org/lonkar.org",
+                        "landing_test",
+                        "/Users/me/lonkar-org/landing.test",
                         "claude",
                     );
                     three.window.push(Window {
@@ -413,7 +413,7 @@ mod tests {
                         zoomed: true,
                         pane: vec![Pane {
                             index: 1,
-                            cwd: "/Users/yogesh/lonkar-org/lonkar.org".to_string(),
+                            cwd: "/Users/me/lonkar-org/landing.test".to_string(),
                             command: "nvim".to_string(),
                             confidence: Confidence::Guessed,
                             active: true,
@@ -422,20 +422,20 @@ mod tests {
                     });
                     three
                 },
-                project("mysetup", "/Users/yogesh/git-repos/mysetup", "claude"),
+                project("mydots", "/Users/me/git-repos/mydots", "claude"),
                 project(
                     "tmux-companion",
-                    "/Users/yogesh/lonkar-org/tmux-companion",
+                    "/Users/me/lonkar-org/tmux-companion",
                     "claude",
                 ),
                 project(
-                    "yogesh_lonkar_org",
-                    "/Users/yogesh/lonkar-org/yogesh.lonkar.org",
+                    "writing_test",
+                    "/Users/me/lonkar-org/writing.test",
                     "claude",
                 ),
                 Session {
                     name: "y".to_string(),
-                    path: "/Users/yogesh".to_string(),
+                    path: "/Users/me".to_string(),
                     host: String::new(),
                     remote: String::new(),
                     window: vec![Window {
@@ -446,7 +446,7 @@ mod tests {
                         zoomed: false,
                         pane: vec![Pane {
                             index: 1,
-                            cwd: "/Users/yogesh".to_string(),
+                            cwd: "/Users/me".to_string(),
                             command: String::new(),
                             confidence: Confidence::Shell,
                             active: true,
@@ -577,6 +577,6 @@ mod tests {
     fn the_attach_target_falls_back_when_the_header_names_a_session_that_went() {
         let mut snap = laptop();
         snap.header.attached = "gone".to_string();
-        assert_eq!(snap.attach_target(), Some("icf-c_com"));
+        assert_eq!(snap.attach_target(), Some("acme_test"));
     }
 }

@@ -2,7 +2,7 @@
 //!
 //! A wrong spelling fails silently: a collision nobody sees, or later a claim
 //! tmux never matches. So every conversion here has a test, and the rules are
-//! the ones `mysetup`'s nvim publisher uses, so the two halves agree.
+//! the ones the author's nvim publisher uses, so the two halves agree.
 //!
 //! tmux prints modifiers as `C-`, `M-`, `S-`, in that order, and keeps some
 //! names apart that a terminal without extended keys can't tell apart: `M-A`

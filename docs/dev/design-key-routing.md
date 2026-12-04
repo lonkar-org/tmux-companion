@@ -1,6 +1,6 @@
 # Design: one key, routed to the layer that should have it
 
-Status: plan drafted by Claude on 2026-10-01 from a session in `mysetup`, review gaps closed and all six steps built the same day. The tmux hold is spiked and works on 3.7c (see Spike). The first publisher, for nvim, is built in `mysetup` (`home/.config/nvim/lua/keyroute/`, plan in `home/.config/nvim/KEY_ROUTING_PLAN.md`); nothing in tmux-companion is built. This file owns the pane-option contract, and every publisher, nvim's included, is written against it.
+Status: plan drafted by Claude on 2026-10-01 from a session in the author's dotfiles, review gaps closed and all six steps built the same day. The tmux hold is spiked and works on 3.7c (see Spike). The first publisher, for nvim, is built in the author's dotfiles (`home/.config/nvim/lua/keyroute/`, plan in `home/.config/nvim/KEY_ROUTING_PLAN.md`); nothing in tmux-companion is built. This file owns the pane-option contract, and every publisher, nvim's included, is written against it.
 
 ## The problem
 
@@ -8,21 +8,21 @@ Some of the keybindings in tmux, nvim, fzf and claude etc. collide. Some of them
 
 What's true today:
 
-- tmux's root table sees a key before the pane does so `M-a`, `M-A` and `M-s` never reach nvim or fzf. fzf-lua's default `alt-a` is toggle-all, and it switches the tmux window instead. (As of 2026-10-01 `mysetup`'s fzf-lua replaces the defaults, so `alt-a` isn't bound there; `keys collide` shows it.)
+- tmux's root table sees a key before the pane does so `M-a`, `M-A` and `M-s` never reach nvim or fzf. fzf-lua's default `alt-a` is toggle-all, and it switches the tmux window instead. (As of 2026-10-01 the author's fzf-lua replaces the defaults, so `alt-a` isn't bound there; `keys collide` shows it.)
 - vim-tmux-navigator shares `M-h/j/k/l` by running `ps` against the pane's tty on every press and it only knows that nvim or fzf is running, not whether it wants the key.
-- Keys are aligned by hand. The comment above `M-a` in `mysetup`'s tmux.conf lists the four layers that were checked (nvim, claude, zsh vicmd, tmux) and nothing re-checks them when one of those configs changes.
+- Keys are aligned by hand. The comment above `M-a` in the author's tmux.conf lists the four layers that were checked (nvim, claude, zsh vicmd, tmux) and nothing re-checks them when one of those configs changes.
 - The goal is one key meaning one thing across layers, e.g. `M-1` opens nvim-tree in nvim and a session > window > pane tree in tmux, aligned on purpose as more shared keys turn up.
 
 ## What tmux-companion owns and what it doesn't
 
-The feature has to work for somebody who installed from brew and has never seen `mysetup`, and for an app nobody has thought of yet (nano, a REPL, a TUI). So tmux-companion owns everything app-agnostic:
+The feature has to work for somebody who installed from brew and has never seen the author's dotfiles, and for an app nobody has thought of yet (nano, a REPL, a TUI). So tmux-companion owns everything app-agnostic:
 
 - the pane-option contract and the `keys claim` / `keys release` commands that write it
 - discovery: finding out what each app binds without the app doing anything new (see Discovery)
 - static claims per app, from discovery or declared in config, which is all an app with no publisher ever needs
 - the collision report and the router
 
-No app has to change its behaviour for any of that. A publisher, a piece of code inside an app that keeps its claims current by mode, is the one optional extra, and its only job is setting `@kc_claim`. It lives with its author: nvim's lives in `mysetup` and is the reference implementation, and may become its own public repo later. The nvim discovery adapter is tmux-companion code that talks to nvim's existing API; nothing else in tmux-companion knows about any publisher.
+No app has to change its behaviour for any of that. A publisher, a piece of code inside an app that keeps its claims current by mode, is the one optional extra, and its only job is setting `@kc_claim`. It lives with its author: nvim's lives in the author's dotfiles and is the reference implementation, and may become its own public repo later. The nvim discovery adapter is tmux-companion code that talks to nvim's existing API; nothing else in tmux-companion knows about any publisher.
 
 ## The routing rule (decided)
 
@@ -240,12 +240,12 @@ Each step lands with its paragraph in `docs/tmux-companion.1`, a CHANGELOG line,
 2. Done: the spike as an e2e test, the cases in the table above against `tmux -L` servers of their own, using the nested-client trick since key tables need typed input.
 3. Done: `keys route`, applied from the `run-shell` line at the end of tmux.conf, off by default, wrapping every routable root key; `keys claim` / `keys release`; the `doctor` line. Root's notes are read with `list-keys -a -N -T root`, since `-N -T root` without `-a` came back empty on a fresh 3.7c server whose root bindings carried notes; a key with no note lists its command there, so a note equal to the command is dropped. Keys with punctuation in their name are reported and left alone for now. Static claims by process name hold only while no publisher speaks for the app (`@kc_owner` isn't the app), and `@kc_app` claims count while the command the hook recorded in `@kc_owner` is in front.
 4. Done: the registry in both places, with `route`, `hold_ms` and drift per key, and the duplicate check. A layer field is a free-form name, so `KeyEntry` takes unknown fields as layers rather than rejecting them; a misspelt `rout = "app"` shows up as drift for a layer called `rout` instead of an error.
-5. Done: claude, fzf, vim, nano and zsh adapters, and the claude hook calling `keys claim --app claude --owner --quiet` on `SessionStart` and `keys release --quiet` on `SessionEnd`. nano ships no defaults: nothing installed lists them. fzf-lua's binds come from the live nvim, read from `package.loaded['fzf-lua.config'].globals.keymap.fzf`, which is the effective table; a setup `keymap.fzf` replaces fzf-lua's defaults unless its first element is `true`, which is why `alt-a` (toggle-all, a default) isn't bound in `mysetup`'s fzf-lua today.
-6. Done 2026-10-01 in `mysetup`: vim-tmux-navigator's tmux half is out of tpm, `M-h/j/k/l` are plain `select-pane` bindings in root and copy-mode-vi, `keys.toml` routes them `app`, and `run-shell "tmux-companion keys route"` follows tpm as tmux.conf's last line. A publishing nvim claims them in normal mode, an nvim started before the publisher was loaded is covered by the static claim from discovery, and anywhere else, nvim's insert mode included, tmux moves at once. No `ps` on any press.
+5. Done: claude, fzf, vim, nano and zsh adapters, and the claude hook calling `keys claim --app claude --owner --quiet` on `SessionStart` and `keys release --quiet` on `SessionEnd`. nano ships no defaults: nothing installed lists them. fzf-lua's binds come from the live nvim, read from `package.loaded['fzf-lua.config'].globals.keymap.fzf`, which is the effective table; a setup `keymap.fzf` replaces fzf-lua's defaults unless its first element is `true`, which is why `alt-a` (toggle-all, a default) isn't bound in the author's fzf-lua today.
+6. Done 2026-10-01 in the author's dotfiles: vim-tmux-navigator's tmux half is out of tpm, `M-h/j/k/l` are plain `select-pane` bindings in root and copy-mode-vi, `keys.toml` routes them `app`, and `run-shell "tmux-companion keys route"` follows tpm as tmux.conf's last line. A publishing nvim claims them in normal mode, an nvim started before the publisher was loaded is covered by the static claim from discovery, and anywhere else, nvim's insert mode included, tmux moves at once. No `ps` on any press.
 
 Tests: unit for the registry parser and the merge of both files, the spelling normaliser, each discoverer's parser, the wrapper recogniser and the condition generator. e2e for hold timeout, double press, other key inside the window, a stale claim after the owner exits, two clients holding at once, and a re-source of an edited tmux.conf picking up the new action.
 
 ## Left open
 
 - Mouse events inside the hold window.
-- nvim's own `:terminal` running claude or fzf. `mysetup`'s plan calls claude in an nvim terminal won't do; fzf in one is the publisher's call, since the terminal job's keys go through nvim's claim.
+- nvim's own `:terminal` running claude or fzf. The author's plan calls claude in an nvim terminal won't do; fzf in one is the publisher's call, since the terminal job's keys go through nvim's claim.

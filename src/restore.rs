@@ -342,7 +342,7 @@ mod tests {
             active: true,
             title: String::new(),
         };
-        let planned = plan_pane(&shipped(), "mysetup", 1, &pane);
+        let planned = plan_pane(&shipped(), "mydots", 1, &pane);
         assert_eq!(planned.decision, Decision::Run("nvim".to_string()));
         assert!(!planned.settled());
     }
@@ -360,7 +360,7 @@ mod tests {
             active: true,
             title: String::new(),
         };
-        let plan = vec![plan_pane(&shipped(), "mysetup", 1, &pane)];
+        let plan = vec![plan_pane(&shipped(), "mydots", 1, &pane)];
 
         let held = withhold_unapproved(&plan, &[]);
         assert!(matches!(held[0].decision, Decision::Unknown(_)));
@@ -379,7 +379,7 @@ mod tests {
             active: true,
             title: String::new(),
         };
-        let plan = vec![plan_pane(&shipped(), "mysetup", 1, &pane)];
+        let plan = vec![plan_pane(&shipped(), "mydots", 1, &pane)];
         assert_eq!(withhold_unapproved(&plan, &[]), plan);
     }
 
@@ -397,7 +397,7 @@ mod tests {
             .collect();
         let plan: Vec<Planned> = panes
             .iter()
-            .map(|p| plan_pane(&shipped(), "mysetup", 1, p))
+            .map(|p| plan_pane(&shipped(), "mydots", 1, p))
             .collect();
         assert!(!needs_a_look(&plan, false));
         // Except after a crash, which is the restore worth reading.
@@ -423,8 +423,8 @@ mod tests {
             title: String::new(),
         };
         let plan = vec![
-            plan_pane(&shipped(), "mysetup", 1, &known),
-            plan_pane(&shipped(), "mysetup", 1, &odd),
+            plan_pane(&shipped(), "mydots", 1, &known),
+            plan_pane(&shipped(), "mydots", 1, &odd),
         ];
         assert!(needs_a_look(&plan, false));
         assert_eq!(unsettled_rows(&plan), vec![1]);

@@ -207,13 +207,13 @@ mod tests {
     /// is the order the columns were read in, and it hid a parser that dropped
     /// every pane.
     const REAL: &str = "\
-pane\ticf-c_com\t1\t1\t:*\t1\tsoftware-engineering.html - Nvim\t:/Users/you/lonkar-org/icf-c.com\t1\tnvim\t:nvim
-pane\ticf-c_com\t2\t0\t:##-\t1\t\u{2733} Remove agentic AI service\t:/Users/you/lonkar-org/icf-c.com\t1\t2.1.281\t:claude --resume cfba62df-ffde-43e2-944b-5fc36aec3ed5
+pane\tacme_test\t1\t1\t:*\t1\tsoftware-engineering.html - Nvim\t:/Users/you/lonkar-org/acme.test\t1\tnvim\t:nvim
+pane\tacme_test\t2\t0\t:##-\t1\t\u{2733} Remove agentic AI service\t:/Users/you/lonkar-org/acme.test\t1\t2.1.281\t:claude --resume cfba62df-ffde-43e2-944b-5fc36aec3ed5
 pane\ty\t1\t1\t:*\t1\tzsh\t:/Users/you\t1\tzsh\t:
-window\ticf-c_com\t1\t:edit\t1\t:*\tb644,170x52,0,0,7\toff
-window\ticf-c_com\t2\t:ai\t0\t:##-\tb645,170x52,0,0,8\toff
+window\tacme_test\t1\t:edit\t1\t:*\tb644,170x52,0,0,7\toff
+window\tacme_test\t2\t:ai\t0\t:##-\tb645,170x52,0,0,8\toff
 window\ty\t1\t:zsh\t1\t:*\tb63d,170x52,0,0,0\t:
-state\ttmux-companion\tmysetup
+state\ttmux-companion\tmydots
 ";
 
     #[test]
@@ -262,7 +262,7 @@ state\ttmux-companion\tmysetup
         // The format has no column for it, so without this every window would
         // open wherever the restore was run from.
         let snap = parse(REAL, "last");
-        assert_eq!(snap.session[0].path, "/Users/you/lonkar-org/icf-c.com");
+        assert_eq!(snap.session[0].path, "/Users/you/lonkar-org/acme.test");
         assert_eq!(snap.session[1].path, "/Users/you");
     }
 

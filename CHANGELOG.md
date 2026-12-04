@@ -7,6 +7,11 @@ entry per phase of the comrades port.
 
 ### Added
 
+- `[bar.dir_logos]`: a glyph for a directory of your own in the window list,
+  keyed by the path as the window shows it (`~/g/dots`), tried longest first
+  before the shipped `~/g/`, `~/b/`, `~` and `/`. The one personal directory
+  that was compiled in is gone; a window there now shows the git glyph unless
+  it is set here.
 - `[[hosts]] colour`: the colour a host's name is drawn in on picker rows.
   Without one, each host takes the next of eight colours in host order, so
   two hosts read apart at a glance.
@@ -160,7 +165,7 @@ Mirror sessions behave like the host's own sessions now: they show its theme and
   `switch windows --print` there prints them too. Both machines need this
   build: a host from before it sends no windows and the bar stays as it was.
 - The project picker left out a session in the directory a mirror session
-  was opened from, `micro1` beside the mirror opened in `~/micro1`, and
+  was opened from, `worker1` beside the mirror opened in `~/worker1`, and
   showed that local directory as the mirror's path. A mirror session now
   hides nothing and shows its host session's path.
 

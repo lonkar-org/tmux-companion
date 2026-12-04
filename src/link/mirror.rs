@@ -1272,7 +1272,7 @@ mod tests {
         assert_eq!(session_name("api", "vm"), "api@vm");
         assert_eq!(session_name("a.b:c", "vm"), "a_b_c@vm");
         assert_eq!(grouped_name("api", "mac"), "api~mac");
-        assert_eq!(short_machine("Yogeshs-MacBook.local"), "Yogeshs-MacBook");
+        assert_eq!(short_machine("Someones-MacBook.local"), "Someones-MacBook");
         assert_eq!(short_machine("box'1.lan"), "box-1");
         assert_eq!(short_machine(""), "mac");
     }

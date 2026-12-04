@@ -238,7 +238,10 @@ mod tests {
         };
         assert_eq!(n("3 drifted").reason(), "dotfiles: 3 drifted");
         assert_eq!(n("dotfiles: 3 drifted").reason(), "dotfiles: 3 drifted");
-        assert_eq!(n("dotfilesx drifted").reason(), "dotfiles: dotfilesx drifted");
+        assert_eq!(
+            n("dotfilesx drifted").reason(),
+            "dotfiles: dotfilesx drifted"
+        );
     }
 
     #[test]

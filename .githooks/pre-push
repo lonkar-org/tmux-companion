@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Before a push leaves this machine: refuse names from a private setup in
+# what it sends. `just hooks` points git here. See
+# scripts/check-private-names.sh, which skips when there is no list.
+set -euo pipefail
+
+zero=0000000000000000000000000000000000000000
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue
+  if [ "$remote_sha" = "$zero" ]; then
+    base=$(git merge-base "$local_sha" origin/main 2>/dev/null) || base=$(git hash-object -t tree /dev/null)
+  else
+    base=$remote_sha
+  fi
+  ./scripts/check-private-names.sh "$base..$local_sha"
+done

@@ -10,8 +10,8 @@ The two arms are the two bars this repository has had:
   old   five #() calls, the shape before the port -- check-clients.zsh,
         `yrl gst`, check-vim-in-background.zsh, net-monitor.zsh and
         battery-life.zsh -- plus window-status.zsh, which tmux runs once per
-        window on top of the five. The scripts are read out of the mysetup
-        repository at 18e8db9^, the commit that replaced them, so this is the
+        window on top of the five. The scripts are read out of the author's
+        dotfiles repository, $OLD_BAR_REPO, at 18e8db9^, the commit that replaced them, so this is the
         code that actually ran and not a reconstruction of it.
 
   new   one #() call: `tmux-companion status-right`.
@@ -33,7 +33,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 BIN = os.environ.get("BENCH_BIN", str(REPO / "target/release/tmux-companion"))
-MYSETUP = Path.home() / "git-repos/mysetup"
+OLD_BAR_REPO = Path(os.environ.get("OLD_BAR_REPO", "/nonexistent"))
 PORT_COMMIT = "18e8db9^"          # the commit that replaced the scripts
 OLDBAR = Path("/tmp/tc-bench-oldbar")
 SOCK = "/tmp/tc-bench-bar.sock"
@@ -42,19 +42,19 @@ YRL = Path.home() / "go/bin/yrl"
 
 
 def extract_old_scripts():
-    """The pre-port bar, checked out of mysetup history into a temp directory.
+    """The pre-port bar, checked out of $OLD_BAR_REPO's history into a temp directory.
 
     Not vendored into this repository: they are somebody's dotfiles, they are
     only needed to reproduce a number, and a copy here would rot against the
     original with nothing to notice it.
     """
-    if not MYSETUP.exists():
-        raise SystemExit(f"no {MYSETUP}; the old arm needs that repository for its scripts")
+    if not OLD_BAR_REPO.exists():
+        raise SystemExit("set OLD_BAR_REPO; the old arm reads its scripts out of that repository")
     OLDBAR.mkdir(exist_ok=True)
     names = ["check-clients", "check-vim-in-background", "net-monitor",
              "battery-life", "window-status"]
     for n in names:
-        r = subprocess.run(["git", "-C", str(MYSETUP), "show",
+        r = subprocess.run(["git", "-C", str(OLD_BAR_REPO), "show",
                             f"{PORT_COMMIT}:home/.yrl/lib/{n}.zsh"],
                            capture_output=True, text=True)
         if r.returncode:

@@ -260,7 +260,7 @@ session early takes the server down with it.
 Against a live server the default is to refuse:
 
 ```text
-4 sessions already running: mysetup, lekhani, y, tmux-companion
+4 sessions already running: mydots, journal, y, tmux-companion
 nothing restored. --merge adds the missing ones, --only picks some
 ```
 
@@ -329,7 +329,7 @@ before it acts:
 
 ```text
 not saving: y (excluded) -- it will not come back
-saving: icf-c_com, lekhani, lonkar_org, mysetup, tmux-companion, yogesh_lonkar_org
+saving: acme_test, journal, landing_test, mydots, tmux-companion, writing_test
 ```
 
 `sessions restart` is save, stop the server, bounce the daemon, start the server,

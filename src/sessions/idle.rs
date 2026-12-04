@@ -266,14 +266,14 @@ mod tests {
     #[test]
     fn the_columns_are_name_short_path_age_and_windows() {
         let s = IdleSession {
-            name: "mysetup".into(),
-            path: "/Users/yogesh/git-repos/mysetup".into(),
+            name: "mydots".into(),
+            path: "/Users/me/git-repos/mydots".into(),
             windows: 2,
             idle: 5 * DAY,
         };
         assert_eq!(
-            columns(&s, "/Users/yogesh"),
-            vec!["mysetup", "~/g/mysetup", "idle 5d", "2"]
+            columns(&s, "/Users/me"),
+            vec!["mydots", "~/g/mydots", "idle 5d", "2"]
         );
     }
 }

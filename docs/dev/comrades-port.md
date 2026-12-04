@@ -3,7 +3,7 @@
 > Planning record from the port, kept for history; the current behaviour is in the reference docs.
 
 `~/.config/tmux/comrades` is 1,495 lines of zsh across 13 scripts, plus 294
-lines of generators and probes in `mysetup/scripts`. This is the inventory of
+lines of generators and probes in the author's dotfiles. This is the inventory of
 what moves in here, so the companion stops being a status-bar renderer and
 becomes the one binary the config talks to.
 
@@ -156,8 +156,8 @@ rustc they happen to have.
 
 Step 0 is first because it's free now and annoying later. `lonkar-org` is the
 namespace paired with the blog, `firacode-nfc-tweaked` and `blog-comments` are
-already there, and the business sites in it are moving to the `icf-c`
-organisation. Fewer than five clones exist, most likely from bots, so there's no
+already there, and the business sites in it are moving to an
+organisation of their own. Fewer than five clones exist, most likely from bots, so there's no
 install line in anybody's config to break. Steps 1, 2 and 7 each write the
 repository URL into something durable, the crates.io `repository` field, a CI
 badge, the clone line in `CONTRIBUTING.md`, and doing the transfer afterwards
@@ -180,7 +180,7 @@ five second git TTL, a branch cut at 20 characters with a 10 character tail,
 and the order of the three segments inside `assemble_right` with the tmux
 literals between them. Two of those are past opinionated and into personal:
 `load_dir_aliases` reads `~/.yrl/lib/dir-aliases`, and `DIR_LOGOS` in
-`segments/window.rs` maps `~/g/mysetup`, `~/g/` and `~/b/` to icons, so the
+`segments/window.rs` maps one repository of the author's, `~/g/` and `~/b/` to icons, so the
 directory layout of one laptop is compiled into a binary that a stranger is
 being invited to `cargo install`.
 

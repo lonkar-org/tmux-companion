@@ -407,7 +407,7 @@ mod tests {
     #[test]
     fn a_snapshot_comes_back_the_way_it_went_in() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let snap = one_session("mysetup");
+        let snap = one_session("mydots");
         store_in(dir.path(), &snap, "20260925T090000", 20, 0, 1_000_000).expect("store");
 
         assert_eq!(
@@ -435,7 +435,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let file = store_in(
             dir.path(),
-            &one_session("mysetup"),
+            &one_session("mydots"),
             "20260925T090000",
             20,
             0,
@@ -455,14 +455,14 @@ mod tests {
         // directory sitting on it makes the write fail at exactly the point a
         // killed process would have stopped: bytes not yet renamed into place.
         let dir = tempfile::tempdir().expect("tempdir");
-        let first = one_session("mysetup");
+        let first = one_session("mydots");
         store_in(dir.path(), &first, "20260925T090000", 20, 0, 0).expect("first store");
 
         let doomed = path_in(dir.path(), "20260925T091500");
         let blocked = doomed.with_extension(format!("{}.tmp", std::process::id()));
         std::fs::create_dir(&blocked).expect("block the temporary path");
 
-        let second = one_session("lekhani");
+        let second = one_session("journal");
         assert!(store_in(dir.path(), &second, "20260925T091500", 20, 0, 0).is_err());
 
         // The generation that was there is untouched, the pointer still names
@@ -478,7 +478,7 @@ mod tests {
     #[test]
     fn a_pointer_naming_a_file_that_went_falls_through_to_the_newest_left() {
         let dir = tempfile::tempdir().expect("tempdir");
-        let snap = one_session("mysetup");
+        let snap = one_session("mydots");
         store_in(dir.path(), &snap, "20260925T090000", 20, 0, 0).expect("store");
         std::fs::write(pointer_in(dir.path()), "20260925T999999\n").expect("bend the pointer");
 
@@ -490,7 +490,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         for i in 0..4 {
             let stamp = format!("2026092{i}T090000");
-            store_in(dir.path(), &one_session("mysetup"), &stamp, 2, 0, 1_000_000).expect("store");
+            store_in(dir.path(), &one_session("mydots"), &stamp, 2, 0, 1_000_000).expect("store");
         }
         let left: Vec<String> = generations_in(dir.path())
             .into_iter()
@@ -505,7 +505,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         store_in(
             dir.path(),
-            &one_session("mysetup"),
+            &one_session("mydots"),
             "20260925T090000",
             20,
             0,
@@ -517,7 +517,7 @@ mod tests {
         assert!(
             store_in(
                 dir.path(),
-                &one_session("mysetup"),
+                &one_session("mydots"),
                 "20260925T091500",
                 20,
                 0,
@@ -531,16 +531,16 @@ mod tests {
     #[test]
     fn pane_history_is_written_per_pane_and_read_back_by_position() {
         let dir = tempfile::tempdir().expect("tempdir");
-        store_history_in(dir.path(), "20260925T090000", "mysetup", 2, 1, "hello\n")
+        store_history_in(dir.path(), "20260925T090000", "mydots", 2, 1, "hello\n")
             .expect("store history");
         assert_eq!(
-            load_history_in(dir.path(), "20260925T090000", "mysetup", 2, 1).as_deref(),
+            load_history_in(dir.path(), "20260925T090000", "mydots", 2, 1).as_deref(),
             Some("hello\n")
         );
         // A pane nothing was captured for reads back as nothing rather than as
         // an error, because history is the optional half.
         assert_eq!(
-            load_history_in(dir.path(), "20260925T090000", "mysetup", 9, 9),
+            load_history_in(dir.path(), "20260925T090000", "mydots", 9, 9),
             None
         );
     }
@@ -564,7 +564,7 @@ mod tests {
     fn history_is_readable_only_by_its_owner() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().expect("tempdir");
-        let file = store_history_in(dir.path(), "20260925T090000", "mysetup", 1, 1, "secret")
+        let file = store_history_in(dir.path(), "20260925T090000", "mydots", 1, 1, "secret")
             .expect("store history");
         let mode = |p: &Path| std::fs::metadata(p).expect("metadata").permissions().mode() & 0o777;
         assert_eq!(mode(&file), 0o600);
@@ -576,8 +576,8 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         for i in 0..3 {
             let stamp = format!("2026092{i}T090000");
-            store_history_in(dir.path(), &stamp, "mysetup", 1, 1, "old").expect("history");
-            store_in(dir.path(), &one_session("mysetup"), &stamp, 1, 0, 1_000_000).expect("store");
+            store_history_in(dir.path(), &stamp, "mydots", 1, 1, "old").expect("history");
+            store_in(dir.path(), &one_session("mydots"), &stamp, 1, 0, 1_000_000).expect("store");
         }
         assert!(!history_dir_in(dir.path(), "20260920T090000").exists());
         assert!(history_dir_in(dir.path(), "20260922T090000").exists());

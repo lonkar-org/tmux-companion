@@ -1156,6 +1156,13 @@ colour = true
 # push the sooner of the two (median 16 ms against call's 40 with no load, 22
 # against 62 at 32 busy loops, one Intel MacBook).
 mode = "auto"
+# Glyphs for directories of your own in the window list. The key is a prefix of
+# the path as the window shows it, every directory but the last cut to its
+# first letter (`~/git-repos/dots` shows as `~/g/dots`, a directory inside it
+# as `~/g/d/nvim`), and the value replaces it. These are tried before the shipped
+# ones, `~/g/` for git repositories, `~/b/`, `~` and `/`, longest first.
+# [bar.dir_logos]
+# "~/g/dots" = "\U000F0630 "
 
 [picker]
 # Everything under here is the answer for every picker at once, and every one

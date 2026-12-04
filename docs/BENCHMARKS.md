@@ -36,7 +36,7 @@ painting, and none of that got cheaper. What halved is what it costs to do.
 Both arms are the code that actually ran, not a reconstruction of it.
 
 The pickers are the zsh still installed at `~/.config/tmux/comrades`. The bar
-is read out of the `mysetup` repository at `18e8db9^` -- the parent of the
+is read out of the author's dotfiles repository, `$OLD_BAR_REPO`, at `18e8db9^` -- the parent of the
 commit that replaced those scripts with this tool -- so `battery-life.zsh`,
 `net-monitor.zsh`, `check-clients.zsh`, `check-vim-in-background.zsh` and
 `~/go/bin/yrl gst` are the same files that drew the bar before the port.
@@ -479,5 +479,5 @@ RUNS=25 SECS=90 just bench     # longer, for a quieter number
 ```
 
 A run takes about six minutes. The old arm needs `fzf`, `zoxide`,
-`~/.config/tmux/comrades`, `~/git-repos/mysetup` and `~/go/bin/yrl`; without
+`~/.config/tmux/comrades`, `OLD_BAR_REPO` set and `~/go/bin/yrl`; without
 them the new arm is measured on its own.

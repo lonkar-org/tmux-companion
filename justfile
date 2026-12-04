@@ -112,8 +112,8 @@ capnp-check:
 # it is not one worth compiling.
 
 # Everything ci.yml runs, native.
-ci: review-marks capnp-check fmt-check lint lint-md test-matrix doc
-    @echo "review marks, capnp, rustfmt, clippy, tests and rustdoc all passed"
+ci: review-marks private-names capnp-check fmt-check lint lint-md test-matrix doc
+    @echo "review marks, private names, capnp, rustfmt, clippy, tests and rustdoc all passed"
 
 # Throw away the build output.
 clean:
@@ -121,7 +121,7 @@ clean:
 
 # Both arms, from inside a real tmux: a key is pressed, the popup opens, and
 # the clock runs until the first row of results reaches the client. The before
-# arm is the actual zsh, read out of mysetup at the commit that replaced it,
+# arm is the actual zsh, read out of $OLD_BAR_REPO at the commit that replaced it,
 # so this needs the author's machine; elsewhere it measures the new arm alone
 # and says so.
 
@@ -219,6 +219,15 @@ repro-ci RUNS="12" CPUS="0-3" THREADS="":
 # Fail on any review marker still in the tree.
 review-marks:
     ./scripts/check-review-marks.sh
+
+# The names live outside the repository; see the script.
+# Fail on a private setup's names in the tree, or in RANGE's additions and messages.
+private-names RANGE="":
+    ./scripts/check-private-names.sh {{RANGE}}
+
+# Point git at .githooks, whose pre-push runs private-names on what it sends.
+hooks:
+    git config core.hooksPath .githooks
 
 # rustdoc is a CI job of its own and fails on a broken intra-doc link, which is
 # what a rename leaves behind. Neither clippy nor the tests cover it.

@@ -170,7 +170,7 @@ before it does anything.
 
 ```text
 not saving: y (excluded) -- it will not come back
-saving: icf-c_com, lekhani, lonkar_org, mysetup, tmux-companion, yogesh_lonkar_org
+saving: acme_test, journal, landing_test, mydots, tmux-companion, writing_test
 ```
 
 ### The shared poll that turned out not to be worth it
@@ -234,7 +234,7 @@ A server with live sessions in it is a person's working state. `resurrect`
 prints what is live and stops:
 
 ```text
-4 sessions already running: mysetup, lekhani, y, tmux-companion
+4 sessions already running: mydots, journal, y, tmux-companion
 nothing restored. --merge adds the missing ones, --only picks some
 ```
 
@@ -295,7 +295,7 @@ exited instead of a pane with the wrong history.
 
 `claude --continue` takes the most recent conversation in that directory. It
 survives a crash, and it picks wrong when two agents were running in one
-repository, which on this laptop happens in `lonkar_org`, where windows 1 and 3
+repository, which on this laptop happens in `landing_test`, where windows 1 and 3
 are both nvim on the same project. The default is continue, the pinned id is
 opt-in per row, and the summary screen says which one it is about to use.
 

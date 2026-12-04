@@ -990,6 +990,12 @@ pub struct Bar {
     /// `status-right` reads `@tc-right` and tmux is new enough, call
     /// otherwise. See `push`.
     pub mode: BarMode,
+    /// Glyphs for directories of your own in the window list: a prefix of
+    /// the path as the window shows it, every directory but the last cut to
+    /// its first letter (`~/g/dots` for `~/git-repos/dots`, `~/g/d/nvim`
+    /// below it), and the text that replaces it. These are tried
+    /// before the shipped ones (`~/g/`, `~/b/`, `~`, `/`), longest first.
+    pub dir_logos: std::collections::BTreeMap<String, String>,
 }
 
 /// How the bar's right side reaches tmux; see [`Bar::mode`].
@@ -1022,6 +1028,7 @@ impl Default for Bar {
             current_window_background: crate::segments::window::BG_CURRENT_DEFAULT.to_string(),
             colour: true,
             mode: BarMode::Auto,
+            dir_logos: Default::default(),
         }
     }
 }
@@ -3918,10 +3925,10 @@ name = "work"
             ..Sessions::default()
         };
         assert!(!sessions.captures("y"));
-        assert!(sessions.captures("mysetup"));
-        // Not a prefix match: a session called `yogesh_lonkar_org` is a
+        assert!(sessions.captures("mydots"));
+        // Not a prefix match: a session called `writing_test` is a
         // different session from `y` and stays captured.
-        assert!(sessions.captures("yogesh_lonkar_org"));
+        assert!(sessions.captures("writing_test"));
     }
 
     #[test]

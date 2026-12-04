@@ -60,9 +60,17 @@ just lint-md     # markdownlint over every .md, the way markdown.yml runs it
 just capnp       # regenerate schema/link_capnp.rs after editing schema/link.capnp
 just test-tmux 3.4   # every test with one pinned tmux first on PATH
 just test-matrix # every test on each pinned tmux, 3.4, 3.5a and 3.7c
-just ci          # review-marks, capnp-check, rustfmt, clippy, test-matrix and rustdoc
+just ci          # review-marks, private-names, capnp-check, rustfmt, clippy, test-matrix and rustdoc
 just install     # build, install to PREFIX, move the daemon onto the new binary
+just hooks       # once per clone: pre-push refuses private names in what it sends
 ```
+
+The repository is public. Test data, docs, comments and commit messages use
+generic names (`api`, `vm`, `dots`, `/Users/me`), never a real host, session,
+home path or dotfiles repository. `scripts/check-private-names.sh` checks for
+them against a list kept outside the repository, so it only bites on the
+machine that has one; on the others, reading the diff before a push is the
+check.
 
 `just lint` is the lint step, and CI fails on a warning, so run it before
 pushing.

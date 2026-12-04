@@ -255,12 +255,12 @@ pub fn directories_from(
 /// session row is the useful one: it knows the session's real name, which is
 /// not always derivable from the path. Session `y` sits at the home directory,
 /// and deriving its name from that path opened a brand new session called
-/// `yogesh` the first time this was got wrong.
+/// `me` the first time this was got wrong.
 ///
 /// A mirror session is kept whatever its path and takes no path from
 /// anything else: its path is wherever it was opened from on this machine,
 /// or the host's, and neither is a local project. Deduplicated with the
-/// rest, the mirror opened from `~/micro1` hid the `micro1` session.
+/// rest, the mirror opened from `~/worker1` hid the `worker1` session.
 pub fn merge(sessions: Vec<Row>, directories: Vec<Row>) -> Vec<Row> {
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut out = Vec::with_capacity(sessions.len() + directories.len());
@@ -677,16 +677,16 @@ mod tests {
     #[test]
     fn a_session_name_cannot_hold_a_dot_or_a_colon() {
         assert_eq!(
-            session_name("/Users/y/lonkar-org/yogesh.lonkar.org"),
-            "yogesh_lonkar_org"
+            session_name("/Users/y/lonkar-org/writing.test"),
+            "writing_test"
         );
         assert_eq!(session_name("/tmp/a:b"), "a_b");
-        assert_eq!(session_name("/Users/y/git-repos/mysetup"), "mysetup");
+        assert_eq!(session_name("/Users/y/git-repos/mydots"), "mydots");
     }
 
     #[test]
     fn a_trailing_slash_does_not_produce_an_empty_name() {
-        assert_eq!(session_name("/Users/y/mysetup/"), "mysetup");
+        assert_eq!(session_name("/Users/y/mydots/"), "mydots");
     }
 
     #[test]
@@ -703,21 +703,21 @@ mod tests {
 
     #[test]
     fn short_path_collapses_what_is_between_home_and_the_last_component() {
-        let home = "/Users/yogesh";
-        assert_eq!(short_path("/Users/yogesh", home), "~home");
-        assert_eq!(short_path("/Users/yogesh/git-repos", home), "~/git-repos");
+        let home = "/Users/me";
+        assert_eq!(short_path("/Users/me", home), "~home");
+        assert_eq!(short_path("/Users/me/git-repos", home), "~/git-repos");
         assert_eq!(
-            short_path("/Users/yogesh/lonkar-org/yogesh.lonkar.org", home),
-            "~/l/yogesh.lonkar.org"
+            short_path("/Users/me/lonkar-org/writing.test", home),
+            "~/l/writing.test"
         );
         assert_eq!(short_path("/usr/local/bin", home), "/usr/local/bin");
     }
 
     #[test]
     fn a_dotted_directory_keeps_its_dot_so_two_do_not_collide() {
-        let home = "/Users/yogesh";
-        assert_eq!(short_path("/Users/yogesh/.config/nvim", home), "~/.c/nvim");
-        assert_eq!(short_path("/Users/yogesh/config/nvim", home), "~/c/nvim");
+        let home = "/Users/me";
+        assert_eq!(short_path("/Users/me/.config/nvim", home), "~/.c/nvim");
+        assert_eq!(short_path("/Users/me/config/nvim", home), "~/c/nvim");
     }
 
     #[test]
@@ -791,16 +791,16 @@ mod tests {
 
     #[test]
     fn directories_take_their_colour_through_the_project_map() {
-        let project_theme = HashMap::from([("mysetup".to_string(), "indigo".to_string())]);
+        let project_theme = HashMap::from([("mydots".to_string(), "indigo".to_string())]);
         let theme_colour = HashMap::from([("indigo".to_string(), "colour60".to_string())]);
         let rows = directories_from(
-            "/Users/y/git-repos/mysetup\n",
+            "/Users/y/git-repos/mydots\n",
             &project_theme,
             &theme_colour,
             "ink",
         );
         assert_eq!(rows[0].colour.as_deref(), Some("colour60"));
-        assert_eq!(rows[0].label, "mysetup");
+        assert_eq!(rows[0].label, "mydots");
         assert_eq!(rows[0].kind, Kind::Directory);
     }
 
@@ -840,9 +840,9 @@ mod tests {
     fn an_open_project_appears_once_as_its_session() {
         // The session row knows the session's real name, which a path does not
         // always give: session `y` sits at the home directory, and deriving a
-        // name from that opened a new session called `yogesh` the first time.
-        let sessions = sessions_from("100\ty\t/Users/yogesh\t\n", 0);
-        let dirs = directories_from("/Users/yogesh\n", &HashMap::new(), &HashMap::new(), "ink");
+        // name from that opened a new session called `me` the first time.
+        let sessions = sessions_from("100\ty\t/Users/me\t\n", 0);
+        let dirs = directories_from("/Users/me\n", &HashMap::new(), &HashMap::new(), "ink");
         let merged = merge(sessions, dirs);
         assert_eq!(merged.len(), 1);
         assert_eq!(merged[0].kind, Kind::Session);
@@ -854,17 +854,17 @@ mod tests {
         let row = |label: &str, mirror: Option<(&str, &str)>| Row {
             kind: Kind::Session,
             label: label.into(),
-            path: "/home/me/micro1".into(),
+            path: "/home/me/worker1".into(),
             colour: None,
             idle: None,
             mirror: mirror.map(|(h, r)| (h.into(), r.into())),
         };
         let merged = merge(
-            vec![row("api@vm", Some(("vm", "api"))), row("micro1", None)],
+            vec![row("api@vm", Some(("vm", "api"))), row("worker1", None)],
             Vec::new(),
         );
         let labels: Vec<&str> = merged.iter().map(|r| r.label.as_str()).collect();
-        assert_eq!(labels, ["api@vm", "micro1"]);
+        assert_eq!(labels, ["api@vm", "worker1"]);
     }
 
     #[test]
@@ -876,8 +876,8 @@ mod tests {
 
     #[test]
     fn the_project_map_skips_comments_and_blank_values() {
-        let map = parse_project_map("# a comment\nmysetup\tindigo\nbroken\t\n\n");
-        assert_eq!(map.get("mysetup").map(String::as_str), Some("indigo"));
+        let map = parse_project_map("# a comment\nmydots\tindigo\nbroken\t\n\n");
+        assert_eq!(map.get("mydots").map(String::as_str), Some("indigo"));
         assert_eq!(map.len(), 1);
     }
 
@@ -1289,7 +1289,7 @@ pub enum WindowTarget {
 /// the query starts on. Enter with the query untouched means "another window
 /// here", and the pane's real path is used rather than the shortened one,
 /// because shortening throws away characters that cannot be put back: on this
-/// machine `~/l/yogesh.lonkar.org` has lost the `lonkar-org` it came from.
+/// machine `~/l/writing.test` has lost the `lonkar-org` it came from.
 pub fn window_target(
     outcome: &crate::picker::Outcome,
     rows: &[String],
@@ -1354,7 +1354,7 @@ mod window_tests {
 
     #[test]
     fn the_pane_directory_wins_over_expanding_the_shortened_form() {
-        // `~/l/yogesh.lonkar.org` cannot be expanded back: the `l` stands for
+        // `~/l/writing.test` cannot be expanded back: the `l` stands for
         // a directory whose name is gone. Resolving the prefill as a path
         // would either miss or, worse, find something else.
         let target = window_target(

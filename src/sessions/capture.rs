@@ -549,7 +549,7 @@ mod tests {
             .snapshot
             .session
             .iter()
-            .find(|s| s.name == "icf-c_com")
+            .find(|s| s.name == "acme_test")
             .and_then(|s| s.window.iter().find(|w| w.name == "ai"))
             .and_then(|w| w.pane.first())
             .expect("an ai window");
@@ -571,7 +571,7 @@ mod tests {
             .snapshot
             .session
             .iter()
-            .find(|s| s.name == "icf-c_com")
+            .find(|s| s.name == "acme_test")
             .and_then(|s| s.window.iter().find(|w| w.name == "ai"))
             .and_then(|w| w.pane.first())
             .expect("an ai window");
@@ -658,7 +658,7 @@ mod tests {
             .snapshot
             .session
             .iter()
-            .find(|s| s.name == "lonkar_org")
+            .find(|s| s.name == "landing_test")
             .expect("the three-window session");
         let indices: Vec<u32> = three.window.iter().map(|w| w.index).collect();
         assert_eq!(indices, vec![1, 2, 3]);
@@ -698,7 +698,7 @@ mod tests {
         let mut c = laptop(&[]);
         c.processes = &thinner;
         let got = capture(&c);
-        assert_eq!(got.guessed, vec![("icf-c_com".to_string(), 2, 1)]);
+        assert_eq!(got.guessed, vec![("acme_test".to_string(), 2, 1)]);
     }
 
     #[test]
@@ -713,7 +713,7 @@ mod tests {
 
     #[test]
     fn a_malformed_line_stops_the_write_rather_than_shrinking_the_snapshot() {
-        let broken = format!("{PANES}icf-c_com\t1\tnot-a-number\t/w\tnvim\t\t1\t99\n");
+        let broken = format!("{PANES}acme_test\t1\tnot-a-number\t/w\tnvim\t\t1\t99\n");
         let mut c = laptop(&[]);
         c.panes = &broken;
         let got = capture(&c);
@@ -750,13 +750,13 @@ mod tests {
     #[test]
     fn excluding_every_session_is_a_refusal_too() {
         let all: &'static [String] = Box::leak(Box::new([
-            "icf-c_com".to_string(),
-            "lekhani".to_string(),
-            "lonkar_org".to_string(),
-            "mysetup".to_string(),
+            "acme_test".to_string(),
+            "journal".to_string(),
+            "landing_test".to_string(),
+            "mydots".to_string(),
             "tmux-companion".to_string(),
             "y".to_string(),
-            "yogesh_lonkar_org".to_string(),
+            "writing_test".to_string(),
         ]));
         let got = capture(&laptop(all));
         assert!(got.refusal().is_some());

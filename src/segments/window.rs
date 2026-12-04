@@ -84,12 +84,10 @@ struct DirLogo {
     logo: &'static str,
 }
 
-// Codepoints extracted directly from window-status.zsh dir_logos array.
+// Codepoints extracted directly from window-status.zsh dir_logos array. A
+// prefix of somebody's own, one repository given its own glyph, goes in
+// `[bar] dir_logos` rather than here.
 const DIR_LOGOS: &[DirLogo] = &[
-    DirLogo {
-        prefix: "~/g/mysetup",
-        logo: "\u{f0630} ",
-    }, // 󰘰 mysetup icon
     DirLogo {
         prefix: "~/g/",
         logo: "\u{f1d3} /",
@@ -187,7 +185,7 @@ pub fn render(
     } else if let Some(alias) = dir_aliases.get(path) {
         alias.clone()
     } else {
-        abbreviate_path(path, &home)
+        abbreviate_path(path, &home, &bar.dir_logos)
     };
 
     // Index icon
@@ -297,7 +295,28 @@ fn dirs_home() -> PathBuf {
         .unwrap_or_else(|_| PathBuf::from("/"))
 }
 
-fn abbreviate_path(path: &Path, home: &Path) -> String {
+/// `shown` with its leading prefix swapped for a logo: the configured
+/// prefixes first, longest first so the most specific wins, then the shipped
+/// ones in their order.
+fn with_logo(
+    shown: &str,
+    configured: &std::collections::BTreeMap<String, String>,
+) -> Option<String> {
+    let mut mine: Vec<(&String, &String)> = configured.iter().collect();
+    mine.sort_by_key(|(prefix, _)| std::cmp::Reverse(prefix.chars().count()));
+    let shipped = DIR_LOGOS.iter().map(|l| (l.prefix, l.logo));
+    mine.into_iter()
+        .map(|(p, l)| (p.as_str(), l.as_str()))
+        .chain(shipped)
+        .find(|(prefix, _)| !prefix.is_empty() && shown.starts_with(prefix))
+        .map(|(prefix, logo)| shown.replacen(prefix, logo, 1))
+}
+
+fn abbreviate_path(
+    path: &Path,
+    home: &Path,
+    configured: &std::collections::BTreeMap<String, String>,
+) -> String {
     use std::path::Component;
 
     // Strip home prefix and replace with ~, otherwise use the path directly.
@@ -325,12 +344,7 @@ fn abbreviate_path(path: &Path, home: &Path) -> String {
         } else {
             str_prefix.to_string()
         };
-        for logo in DIR_LOGOS {
-            if base.starts_with(logo.prefix) {
-                return base.replacen(logo.prefix, logo.logo, 1);
-            }
-        }
-        return base;
+        return with_logo(&base, configured).unwrap_or(base);
     }
 
     // Abbreviate all components except the last.
@@ -381,14 +395,7 @@ fn abbreviate_path(path: &Path, home: &Path) -> String {
         inner
     };
 
-    // Apply dir logo substitutions in priority order.
-    for logo in DIR_LOGOS {
-        if abbreviated.starts_with(logo.prefix) {
-            return abbreviated.replacen(logo.prefix, logo.logo, 1);
-        }
-    }
-
-    abbreviated
+    with_logo(&abbreviated, configured).unwrap_or(abbreviated)
 }
 
 #[cfg(test)]
@@ -441,14 +448,14 @@ mod tests {
     #[test]
     fn abbrev_home_subdir_shows_git_logo() {
         let path = PathBuf::from("/Users/test/git-repos/myproject");
-        let result = abbreviate_path(&path, &home());
+        let result = abbreviate_path(&path, &home(), &Default::default());
         // ~/git-repos/myproject → ~/g/myproject → git-logo /myproject
         assert!(result.contains("myproject"), "result: {result}");
     }
 
     #[test]
     fn abbrev_exact_home_uses_home_logo() {
-        let result = abbreviate_path(&home(), &home());
+        let result = abbreviate_path(&home(), &home(), &Default::default());
         // "~" → home logo (no trailing slash)
         let logo = "\u{f0827}";
         assert!(result.contains(logo), "expected home logo in: {result}");
@@ -457,7 +464,7 @@ mod tests {
     #[test]
     fn abbrev_home_slash_uses_tilde_slash_logo() {
         let path = PathBuf::from("/Users/test/Documents");
-        let result = abbreviate_path(&path, &home());
+        let result = abbreviate_path(&path, &home(), &Default::default());
         // ~/Documents → ~/D → tilde+slash logo + D
         let logo = "\u{f0827} "; // ~/  logo
         assert!(result.contains(logo), "expected ~/ logo in: {result}");
@@ -467,7 +474,7 @@ mod tests {
     #[test]
     fn abbrev_absolute_root_path() {
         let path = PathBuf::from("/tmp");
-        let result = abbreviate_path(&path, &home());
+        let result = abbreviate_path(&path, &home(), &Default::default());
         // /tmp → root logo + tmp
         let root_logo = "\u{eb45} ";
         assert!(
@@ -482,7 +489,7 @@ mod tests {
         // /Users/test/a/b/c/d/myproject → ~/a/b/c/d/myproject
         // intermediate: a→a, b→b, c→c, d→d  (first char only)
         let path = PathBuf::from("/Users/test/alpha/beta/gamma/myproject");
-        let result = abbreviate_path(&path, &home());
+        let result = abbreviate_path(&path, &home(), &Default::default());
         // Should contain abbreviated intermediates and full basename
         assert!(result.contains("myproject"), "basename: {result}");
         assert!(!result.contains("alpha"), "alpha abbreviated: {result}");
@@ -493,7 +500,7 @@ mod tests {
     #[test]
     fn abbrev_dotfile_component_keeps_two_chars() {
         let path = PathBuf::from("/Users/test/.config/nvim");
-        let result = abbreviate_path(&path, &home());
+        let result = abbreviate_path(&path, &home(), &Default::default());
         // .config → .c (two chars)
         assert!(result.contains(".c"), "dotfile abbreviated: {result}");
         assert!(result.contains("nvim"), "basename: {result}");
@@ -502,7 +509,7 @@ mod tests {
     #[test]
     fn abbrev_long_basename_ellipsized() {
         let path = PathBuf::from("/Users/test/a-very-long-directory-name");
-        let result = abbreviate_path(&path, &home());
+        let result = abbreviate_path(&path, &home(), &Default::default());
         assert!(result.contains("..."), "expected ellipsis: {result}");
         // head=7 + "..." + tail=7
         let basename_part: String = result.chars().skip_while(|&c| c != 'a').collect();
@@ -525,7 +532,7 @@ mod tests {
     #[test]
     fn abbrev_short_basename_not_ellipsized() {
         let path = PathBuf::from("/Users/test/shortname");
-        let result = abbreviate_path(&path, &home());
+        let result = abbreviate_path(&path, &home(), &Default::default());
         assert!(!result.contains("..."), "should not ellipsize: {result}");
         assert!(result.contains("shortname"), "result: {result}");
     }
@@ -534,7 +541,7 @@ mod tests {
     fn abbrev_exactly_17_char_basename_not_ellipsized() {
         let seventeen = "a".repeat(17);
         let path = PathBuf::from(format!("/Users/test/{}", seventeen));
-        let result = abbreviate_path(&path, &home());
+        let result = abbreviate_path(&path, &home(), &Default::default());
         assert!(
             !result.contains("..."),
             "17 chars should not ellipsize: {result}"
@@ -542,11 +549,17 @@ mod tests {
     }
 
     #[test]
-    fn abbrev_mysetup_gets_special_logo() {
-        let path = PathBuf::from("/Users/test/git-repos/mysetup");
-        let result = abbreviate_path(&path, &home());
-        let logo = "\u{f0630} ";
-        assert!(result.starts_with(logo), "expected mysetup logo: {result}");
+    fn a_configured_prefix_gets_its_logo_before_the_shipped_ones() {
+        let path = PathBuf::from("/Users/test/git-repos/dots");
+        let configured = std::collections::BTreeMap::from([
+            ("~/g/".to_string(), "G ".to_string()),
+            ("~/g/dots".to_string(), "D ".to_string()),
+        ]);
+        assert_eq!(abbreviate_path(&path, &home(), &configured), "D ");
+        let other = PathBuf::from("/Users/test/git-repos/api");
+        assert_eq!(abbreviate_path(&other, &home(), &configured), "G api");
+        let shipped = abbreviate_path(&path, &home(), &Default::default());
+        assert!(shipped.starts_with("\u{f1d3} /"), "{shipped}");
     }
 
     // ── render ────────────────────────────────────────────────────────────────

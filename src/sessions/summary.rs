@@ -360,7 +360,7 @@ mod tests {
         Snapshot {
             header: Header::default(),
             session: vec![Session {
-                name: "mysetup".to_string(),
+                name: "mydots".to_string(),
                 path: "/w".to_string(),
                 host: String::new(),
                 remote: String::new(),
@@ -422,7 +422,7 @@ mod tests {
         assert!(rows(&plan).is_empty());
         let row = Row {
             index: 0,
-            at: "mysetup:1.1".to_string(),
+            at: "mydots:1.1".to_string(),
             command: String::new(),
             why: "nothing claims it",
             approved: false,
@@ -498,7 +498,7 @@ mod tests {
     fn a_countdown_of_zero_goes_ahead_without_drawing_anything() {
         let rows = vec![Row {
             index: 0,
-            at: "mysetup:1.1".to_string(),
+            at: "mydots:1.1".to_string(),
             command: "./deploy".to_string(),
             why: "nothing claims it",
             approved: false,

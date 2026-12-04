@@ -702,6 +702,12 @@ mod tests {
         assert_eq!(history.fix, "set -g history-limit 50000");
     }
 
+    /// Known to fail on a machine whose own config lists `[hosts]`:
+    /// `options_section` reads the real config through
+    /// `cli::config_or_default()`, so a set `hosts` table adds the mirror
+    /// `set-clipboard external` line and the section is no longer "nothing
+    /// to suggest". CI has no config and passes. The fix is to pass
+    /// `has_hosts` in rather than read it inside `options_section_in`.
     #[test]
     fn a_tuned_tmux_gets_nothing_and_the_section_says_so() {
         let options = parse_options(TUNED);

@@ -515,12 +515,12 @@ mod tests {
         );
     }
 
-    /// A session shaped like `lonkar_org`: two windows sharing one name.
+    /// A session shaped like `landing_test`: two windows sharing one name.
     fn two_edits() -> Snapshot {
         Snapshot {
             header: Header::default(),
             session: vec![Session {
-                name: "lonkar_org".to_string(),
+                name: "landing_test".to_string(),
                 path: "/w/proj".to_string(),
                 host: String::new(),
                 remote: String::new(),
@@ -637,10 +637,10 @@ mod tests {
         let snap = two_edits();
         let table = crate::config::Restore::default();
         let planned = plan(&table, &snap);
-        let live = vec!["mysetup".to_string()];
+        let live = vec!["mydots".to_string()];
         let err = rebuild(&spec(&snap, &planned, &live)).expect_err("should refuse");
         assert_eq!(err.code(), 3);
-        assert!(err.to_string().contains("mysetup"), "{err}");
+        assert!(err.to_string().contains("mydots"), "{err}");
         assert!(err.to_string().contains("--merge"), "{err}");
     }
 
@@ -649,12 +649,12 @@ mod tests {
         let snap = two_edits();
         let table = crate::config::Restore::default();
         let planned = plan(&table, &snap);
-        let live = vec!["mysetup".to_string()];
+        let live = vec!["mydots".to_string()];
         let mut s = spec(&snap, &planned, &live);
         s.merge = true;
         let built = rebuild(&s).expect("merge");
-        assert_eq!(built.sessions, vec!["lonkar_org".to_string()]);
-        assert!(!flat(&built).iter().any(|c| c.contains("mysetup")));
+        assert_eq!(built.sessions, vec!["landing_test".to_string()]);
+        assert!(!flat(&built).iter().any(|c| c.contains("mydots")));
     }
 
     #[test]
@@ -662,7 +662,7 @@ mod tests {
         let snap = two_edits();
         let table = crate::config::Restore::default();
         let planned = plan(&table, &snap);
-        let live = vec!["lonkar_org".to_string()];
+        let live = vec!["landing_test".to_string()];
         let mut s = spec(&snap, &planned, &live);
         s.merge = true;
         let err = rebuild(&s).expect_err("nothing left to do");
@@ -680,7 +680,7 @@ mod tests {
         let built = rebuild(&spec(&snap, &planned, &[])).expect("rebuild");
         let lines = flat(&built);
         assert!(
-            lines.iter().any(|c| c.contains("=lonkar_org:3")),
+            lines.iter().any(|c| c.contains("=landing_test:3")),
             "{lines:?}"
         );
         assert_eq!(
@@ -715,7 +715,7 @@ mod tests {
         let lines = flat(&built);
         let title = lines
             .iter()
-            .position(|c| c == "select-pane -t =lonkar_org:2.1 -T claude: cache")
+            .position(|c| c == "select-pane -t =landing_test:2.1 -T claude: cache")
             .expect("the title is set");
         let send = lines
             .iter()
@@ -738,7 +738,7 @@ mod tests {
         assert!(
             flat(&built)
                 .iter()
-                .any(|c| c == "send-keys -t =lonkar_org:2.1 claude --resume abc C-m"),
+                .any(|c| c == "send-keys -t =landing_test:2.1 claude --resume abc C-m"),
             "{:?}",
             flat(&built)
         );
@@ -806,7 +806,11 @@ mod tests {
         let planned = plan(&table, &snap);
         let built = rebuild(&spec(&snap, &planned, &[])).expect("rebuild");
         let lines = flat(&built);
-        assert!(lines.iter().any(|c| c == "resize-pane -Z -t =lonkar_org:3"));
+        assert!(
+            lines
+                .iter()
+                .any(|c| c == "resize-pane -Z -t =landing_test:3")
+        );
     }
 
     #[test]
@@ -821,7 +825,7 @@ mod tests {
         assert!(
             flat(&built)
                 .iter()
-                .any(|c| c == "move-window -s =lonkar_org:^ -t =lonkar_org:5"),
+                .any(|c| c == "move-window -s =landing_test:^ -t =landing_test:5"),
             "{:?}",
             flat(&built)
         );
@@ -830,7 +834,7 @@ mod tests {
     #[test]
     fn a_window_opens_where_its_own_pane_was_not_where_its_session_was() {
         // A session holding a window in a sibling checkout is ordinary, and
-        // this is the shape of `lonkar_org` on the laptop these fixtures came
+        // this is the shape of `landing_test` on the laptop these fixtures came
         // from: two windows in the project, a third in elsonsind.com. Using the
         // session path for every window restored that one to the wrong
         // repository and reported success.
@@ -842,7 +846,7 @@ mod tests {
         assert!(
             flat(&built)
                 .iter()
-                .any(|c| c == "new-window -d -t =lonkar_org:3 -c /w/elsewhere -n edit"),
+                .any(|c| c == "new-window -d -t =landing_test:3 -c /w/elsewhere -n edit"),
             "{:?}",
             flat(&built)
         );
@@ -858,7 +862,7 @@ mod tests {
         assert!(
             flat(&built)
                 .iter()
-                .any(|c| c == "new-window -d -t =lonkar_org:2 -c /w/proj -n ai"),
+                .any(|c| c == "new-window -d -t =landing_test:2 -c /w/proj -n ai"),
             "{:?}",
             flat(&built)
         );
@@ -894,7 +898,7 @@ mod tests {
     fn only_picks_the_named_sessions_and_nothing_else() {
         let mut snap = two_edits();
         snap.session.push(Session {
-            name: "mysetup".to_string(),
+            name: "mydots".to_string(),
             path: "/w/other".to_string(),
             host: String::new(),
             remote: String::new(),
@@ -902,11 +906,11 @@ mod tests {
         });
         let table = crate::config::Restore::default();
         let planned = plan(&table, &snap);
-        let only = vec!["mysetup".to_string()];
+        let only = vec!["mydots".to_string()];
         let mut s = spec(&snap, &planned, &[]);
         s.only = &only;
         let built = rebuild(&s).expect("rebuild");
-        assert_eq!(built.sessions, vec!["mysetup".to_string()]);
+        assert_eq!(built.sessions, vec!["mydots".to_string()]);
     }
 
     #[test]
@@ -914,7 +918,7 @@ mod tests {
         let snap = two_edits();
         let table = crate::config::Restore::default();
         let planned = plan(&table, &snap);
-        let exclude = vec!["lonkar_org".to_string()];
+        let exclude = vec!["landing_test".to_string()];
         let mut s = spec(&snap, &planned, &[]);
         s.exclude = &exclude;
         assert_eq!(rebuild(&s).expect_err("nothing left"), Refusal::Empty);
