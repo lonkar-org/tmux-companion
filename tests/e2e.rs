@@ -887,6 +887,146 @@ fn a_new_window_from_a_popup_lands_in_the_pressing_clients_session() {
     );
 }
 
+/// A project for the `open` tests: `widget.rs` two directories down, a
+/// `docs` directory to `cd` into, and the pane's shell started at the top.
+fn open_fixture(t: &Tmux, name: &str) -> (PathBuf, String) {
+    let proj = t.sandbox.join("proj");
+    std::fs::create_dir_all(proj.join("src/deep")).unwrap();
+    std::fs::create_dir_all(proj.join("docs")).unwrap();
+    std::fs::write(proj.join("src/deep/widget.rs"), "WIDGET_MARKER\n").unwrap();
+    t.session(name, &proj);
+    let pane = t.must(&[
+        "display-message",
+        "-p",
+        "-t",
+        &format!("{name}:0"),
+        "#{pane_id}",
+    ]);
+    (proj, pane)
+}
+
+/// `open` on a bare file name: what `go` in copy mode runs.
+///
+/// The name an agent or a build prints is relative to where it started, not
+/// to wherever the pane's shell has since gone. Two bugs met here. A name
+/// that did not resolve against the pane's current directory fell through to
+/// the next word on the line, and a word naming a directory (`src`) counted
+/// as a file, so the editor opened on the directory and showed its listing.
+/// And the only directory ever tried was the current one.
+#[test]
+fn open_finds_a_bare_name_under_the_pane_s_initial_directory() {
+    let Some(t) = Tmux::start("openname") else {
+        return;
+    };
+    let (proj, pane) = open_fixture(&t, "openname");
+    let line = "edited widget.rs:12 in src";
+    let dry = |t: &Tmux| {
+        t.run(&["open", "-n", "--pane", &pane, "--cursor-x", "8", "--", line])
+            .0
+    };
+
+    // Not the directory named later on the line: the file the cursor is on.
+    let out = dry(&t);
+    assert!(
+        out.trim_end()
+            .ends_with("proj/src/deep/widget.rs line 12 column 0"),
+        "the word under the cursor did not find its file: {out:?}"
+    );
+
+    // The shell has moved on; the name is still the project's.
+    t.type_until(&pane, "cd docs && echo CD_DONE", "CD_DONE");
+    assert!(
+        t.until(5, |t| t
+            .tmux(&["display-message", "-p", "-t", &pane, "#{pane_current_path}"])
+            .ends_with("docs")),
+        "the pane never reported the cd"
+    );
+    let out = dry(&t);
+    assert!(
+        out.trim_end()
+            .ends_with("proj/src/deep/widget.rs line 12 column 0"),
+        "after a cd the name was looked for in the wrong directory: {out:?}"
+    );
+
+    // Two of them: nothing is guessed, and the dry run lists both, one per
+    // line, which is the listing a screen reader reads.
+    std::fs::create_dir_all(proj.join("tests")).unwrap();
+    std::fs::write(proj.join("tests/widget.rs"), "OTHER\n").unwrap();
+    let out = dry(&t);
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 3, "{out:?}");
+    assert!(lines[0].starts_with("pick widget.rs under "), "{out:?}");
+    assert!(lines[0].ends_with("proj"), "{out:?}");
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.ends_with("proj/src/deep/widget.rs line 12 column 0"))
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.ends_with("proj/tests/widget.rs line 12 column 0"))
+    );
+}
+
+/// The picker `open` shows when a name matches more than one file: the files
+/// under the directory, narrowed by the name, and Enter opens the editor
+/// beside the pane the way a full path does.
+#[test]
+fn open_picks_between_two_files_of_one_name_and_opens_the_chosen() {
+    let Some(t) = Tmux::start("openpick") else {
+        return;
+    };
+    std::fs::write(
+        t.sandbox.join("config/tmux-companion/config.toml"),
+        "[open]\neditor = \"cat {path}; sleep 60\"\n",
+    )
+    .unwrap();
+    let (proj, pane) = open_fixture(&t, "openpick");
+    std::fs::create_dir_all(proj.join("tests")).unwrap();
+    std::fs::write(proj.join("tests/widget.rs"), "OTHER\n").unwrap();
+
+    let exe = t.binary.display().to_string();
+    let picker = t.must(&[
+        "split-window",
+        "-d",
+        "-P",
+        "-F",
+        "#{pane_id}",
+        "-t",
+        &pane,
+        &format!(
+            "{exe} open --pane {pane} --pick-in '{}' -- deep/widget.rs:3",
+            proj.display()
+        ),
+    ]);
+    assert!(
+        t.until(10, |t| t.capture(&picker).contains("src/deep/widget.rs")),
+        "the picker never listed the file:\n{}",
+        t.capture(&picker)
+    );
+    assert!(
+        !t.capture(&picker).contains("tests/widget.rs"),
+        "the query did not narrow the list to the path asked for:\n{}",
+        t.capture(&picker)
+    );
+    t.must(&["send-keys", "-t", &picker, "Enter"]);
+    assert!(
+        t.until(10, |t| t
+            .tmux(&["list-panes", "-t", &pane, "-F", "#{pane_id}"])
+            .lines()
+            .any(|p| t.capture(p).contains("WIDGET_MARKER"))),
+        "enter opened no editor on the file: {:?}",
+        t.tmux(&[
+            "list-panes",
+            "-t",
+            &pane,
+            "-F",
+            "#{pane_id} #{pane_current_command}"
+        ])
+    );
+}
+
 #[test]
 fn project_builds_the_windows_the_layout_asks_for() {
     let Some(t) = Tmux::start("layout") else {

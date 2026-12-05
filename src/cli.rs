@@ -249,6 +249,10 @@ pub enum Cmd {
         /// Pick which application opens it, from `[[open.application]]`
         #[arg(short = 'i', long)]
         choose: bool,
+        /// Pick the file from those under this directory, the text being the
+        /// name to narrow them by. What a name found nowhere opens in a popup
+        #[arg(long, value_name = "DIR")]
+        pick_in: Option<String>,
     },
 
     /// Close a project session by letting every window exit
@@ -1083,7 +1087,11 @@ pub async fn run(command: Cmd) -> anyhow::Result<()> {
             pane,
             cursor_x,
             choose,
-        } => run_open(text, selection, base_dir, dry_run, pane, cursor_x, choose).await?,
+            pick_in,
+        } => match pick_in {
+            Some(root) => run_open_pick(text.join(" "), root, pane, choose).await?,
+            None => run_open(text, selection, base_dir, dry_run, pane, cursor_x, choose).await?,
+        },
         Cmd::CloseProject {
             session,
             discard,
@@ -5204,7 +5212,7 @@ async fn run_open(
     cursor_x: Option<usize>,
     choose: bool,
 ) -> anyhow::Result<()> {
-    use crate::open::Target;
+    use crate::open::{Lookup, Target};
 
     // The binding runs this through `run-shell`, and `run-shell` is the one
     // place `$TMUX_PANE` lies: it holds the most recently active pane on the
@@ -5227,31 +5235,86 @@ async fn run_open(
     };
 
     let home = std::env::var("HOME").unwrap_or_default();
-    let base = match base_dir {
-        Some(d) => std::path::PathBuf::from(d),
+    // Where a relative name is looked for, and where a bare one is searched
+    // under when none of those has it. `-d` is both. Otherwise the pane says,
+    // in one question: where it is now, where it started, and what is in
+    // front, which decides which of the two is the "where it started" of
+    // whatever printed the name; see `open::listing_root`.
+    let (bases, root) = match base_dir {
+        Some(d) => (vec![std::path::PathBuf::from(&d)], Some(d.into())),
         None => {
-            let p = tmux_display_at(pane.as_deref(), "#{pane_current_path}").await;
-            if p.is_empty() {
-                std::env::current_dir().unwrap_or_default()
+            let answer = tmux_display_at(
+                pane.as_deref(),
+                "#{pane_current_path}\t#{pane_start_path}\t#{pane_current_command}",
+            )
+            .await;
+            let mut parts = answer.splitn(3, '\t');
+            let (current, start, command) = (
+                parts.next().unwrap_or_default(),
+                parts.next().unwrap_or_default(),
+                parts.next().unwrap_or_default(),
+            );
+            let bases = crate::open::bases(current, start);
+            let root = crate::open::listing_root(current, start, command);
+            if bases.is_empty() {
+                // Not inside tmux, or a pane that would not answer: today's
+                // directory, which is all this ever had before.
+                let here = std::env::current_dir().unwrap_or_default();
+                (vec![here.clone()], Some(here))
             } else {
-                std::path::PathBuf::from(p)
+                (bases, root)
             }
         }
     };
 
-    let Some(target) = crate::open::scan_at(&text, cursor_x, &base, &home, &|p| p.exists()) else {
-        // Said rather than raised. This runs from a `run-shell` binding, and
-        // tmux turns a non-zero exit into `'tmux-companion open -s' returned
-        // 1` in the message area, which names the command rather than the
-        // problem. stdout from a run-shell is displayed, so a sentence there
-        // is what somebody actually reads.
-        if text.trim().is_empty() {
-            println!("nothing under the cursor, and nothing selected");
-        } else {
-            let sample: String = text.trim().chars().take(60).collect();
-            println!("no file or URL in that selection: {sample}");
+    let found = crate::open::look_up(&text, cursor_x, &bases, &home, &|p| p.is_file());
+    let target = match found {
+        Some(Lookup::Found(target)) => target,
+        Some(Lookup::Search(wanted)) => {
+            let root = root.unwrap_or_else(|| bases[0].clone());
+            let matches: Vec<String> = crate::open::files_under(&root, crate::open::MAX_LISTED)
+                .into_iter()
+                .filter(|f| crate::open::names_the(f, &wanted.name))
+                .collect();
+            // One file of that name is the file, and opens the way a full
+            // path does. Any other count is a choice, and the picker is
+            // where it is made, narrowed to the name and editable.
+            if let [only] = matches.as_slice() {
+                Target::File {
+                    path: root.join(only),
+                    line: wanted.line,
+                    column: wanted.column,
+                }
+            } else {
+                if dry_run {
+                    println!("pick {} under {}", wanted.name, root.display());
+                    for m in &matches {
+                        println!(
+                            "file {} line {} column {}",
+                            root.join(m).display(),
+                            wanted.line,
+                            wanted.column
+                        );
+                    }
+                    return Ok(());
+                }
+                return pick_from(&root, &wanted, pane.as_deref(), choose).await;
+            }
         }
-        return Ok(());
+        None => {
+            // Said rather than raised. This runs from a `run-shell` binding,
+            // and tmux turns a non-zero exit into `'tmux-companion open -s'
+            // returned 1` in the message area, which names the command rather
+            // than the problem. stdout from a run-shell is displayed, so a
+            // sentence there is what somebody actually reads.
+            if text.trim().is_empty() {
+                println!("nothing under the cursor, and nothing selected");
+            } else {
+                let sample: String = text.trim().chars().take(60).collect();
+                println!("no file or URL in that selection: {sample}");
+            }
+            return Ok(());
+        }
     };
 
     if dry_run {
@@ -5264,7 +5327,18 @@ async fn run_open(
         return Ok(());
     }
 
-    let config = config_or_default();
+    open_target(target, &config_or_default(), pane.as_deref(), choose).await
+}
+
+/// Open what was found: a URL in the browser, a file in the editor beside
+/// the pane, or either through `[[open.application]]` with `choose`.
+async fn open_target(
+    target: crate::open::Target,
+    config: &crate::config::Config,
+    pane: Option<&str>,
+    choose: bool,
+) -> anyhow::Result<()> {
+    use crate::open::Target;
 
     // `-i` in the script this replaces, which read "interactive" and meant
     // "let me say which of my browsers or editors this goes to". With no
@@ -5272,7 +5346,7 @@ async fn run_open(
     // opens what it would have opened anyway rather than showing an empty
     // picker.
     if choose && !config.open.applications.is_empty() {
-        return open_with_chosen(&target, &config, pane.as_deref()).await;
+        return open_with_chosen(&target, config, pane).await;
     }
 
     match target {
@@ -5310,12 +5384,131 @@ async fn run_open(
                 line as usize,
                 column as usize,
             );
-            let args = crate::open::split_window_args(&config.open, command, pane.as_deref());
+            let args = crate::open::split_window_args(&config.open, command, pane);
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
             tmux(&args).await;
         }
     }
     Ok(())
+}
+
+/// Pick a file by name from those under `root`: here when this has a
+/// terminal to draw on, and in a popup over the pane when it has none, which
+/// is the case from the copy-mode binding's `run-shell`.
+async fn pick_from(
+    root: &std::path::Path,
+    wanted: &crate::open::Wanted,
+    pane: Option<&str>,
+    choose: bool,
+) -> anyhow::Result<()> {
+    use std::io::IsTerminal;
+    if std::io::stdout().is_terminal() {
+        return pick_here(root, wanted, pane, choose).await;
+    }
+    // This binary by its own path: a popup's shell has the tmux server's
+    // PATH, which may never have seen where it was installed.
+    let me = std::env::current_exe()
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|_| "tmux-companion".to_string());
+    let mut command = format!(
+        "{} open --pick-in {}",
+        shell_quote(&me),
+        shell_quote(&root.display().to_string())
+    );
+    if let Some(p) = pane {
+        command.push_str(&format!(" --pane {}", shell_quote(p)));
+    }
+    if choose {
+        command.push_str(" --choose");
+    }
+    command.push_str(&format!(
+        " -- {}",
+        shell_quote(&crate::open::wanted_text(wanted))
+    ));
+
+    let mut args = vec!["display-popup"];
+    if crate::setup::catalog::popups_take_b() {
+        args.push("-B");
+    }
+    if let Some(p) = pane {
+        args.extend(["-t", p]);
+    }
+    args.extend(["-E", "-w", "65%", "-h", "65%", &command]);
+    // Started and left, never waited on. `display-popup` from a command line
+    // does not return until the popup closes, and this runs under the
+    // binding's `run-shell`, which holds the client's command queue until it
+    // exits; that queue is also where the client's keys go, so waiting here
+    // is a popup that can never be typed into. Every stream goes to
+    // /dev/null for the same reason: `run-shell` waits for its output pipe to
+    // close, and a `tmux` holding it would hold the queue just the same.
+    let _ = crate::tmux::command()
+        .args(&args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    Ok(())
+}
+
+/// `open --pick-in`: the file picker itself, in the popup [`pick_from`] opened.
+async fn run_open_pick(
+    text: String,
+    root: String,
+    pane: Option<String>,
+    choose: bool,
+) -> anyhow::Result<()> {
+    let pane = pane.filter(|p| !p.trim().is_empty()).or_else(pane_target);
+    let wanted = crate::open::wanted_in(&text).unwrap_or(crate::open::Wanted {
+        name: text.trim().to_string(),
+        line: 0,
+        column: 0,
+    });
+    pick_here(
+        std::path::Path::new(&root),
+        &wanted,
+        pane.as_deref(),
+        choose,
+    )
+    .await
+}
+
+/// The picker: every file under `root`, relative to it, the query starting as
+/// the name asked for, and Enter opening the row the way a full path opens.
+async fn pick_here(
+    root: &std::path::Path,
+    wanted: &crate::open::Wanted,
+    pane: Option<&str>,
+    choose: bool,
+) -> anyhow::Result<()> {
+    let config = config_or_default();
+    let home = std::env::var("HOME").unwrap_or_default();
+    let shown = crate::open::with_tilde(&root.display().to_string(), &home);
+    // The directory in the title, because it is the answer to "where is this
+    // listing from", and a screen reader reads the title first.
+    let chrome = crate::picker::Chrome {
+        title: format!("[ Open a file under {shown} ]"),
+        icon: crate::tmux::icons::SEARCH.into(),
+        footer: "enter open   esc cancel".into(),
+        ..Default::default()
+    }
+    .configured(&config.picker, crate::config::Picker::Open);
+
+    // Chrome before rows: the walk is one pass over the directory, and on a
+    // large one it is the slow part.
+    let frame = crate::picker::loading(&chrome, &wanted.name);
+    let files = crate::open::files_under(root, crate::open::MAX_LISTED);
+    let items: Vec<crate::picker::Item> = files.iter().map(crate::picker::Item::new).collect();
+    let picked = crate::picker::run(items, &wanted.name, &chrome)?;
+    drop(frame);
+    let Some(index) = picked else {
+        return Ok(());
+    };
+    let target = crate::open::Target::File {
+        path: root.join(&files[index]),
+        line: wanted.line,
+        column: wanted.column,
+    };
+    open_target(target, &config, pane, choose).await
 }
 
 /// `project close`: ask every window to go, rather than killing the session.

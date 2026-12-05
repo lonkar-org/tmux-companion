@@ -2534,10 +2534,11 @@ over, and so do an inbox pick and a host's directory, which chain a pane or a
 project onto the attach that only the mirror's attach carries.
 .Sh COPY MODE AND OPENING
 .Bl -tag -width Ds
-.It Ic open Oo Ar text Oc Op Fl s , Fl i , Fl n , Fl d Ar dir , Fl -pane Ar id , Fl -cursor-x Ar column
+.It Ic open Oo Ar text Oc Op Fl s , Fl i , Fl n , Fl d Ar dir , Fl -pane Ar id , Fl -cursor-x Ar column , Fl -pick-in Ar dir
 Open what is in the text: a URL goes to a browser, a
 .Ql path:line:column
 opens an editor there.
+Only a file opens; a word naming a directory is passed over.
 .Fl -cursor-x
 names the column the cursor is in, and what sits under it wins.
 The shipped binding passes the line under the cursor together with
@@ -2545,6 +2546,43 @@ The shipped binding passes the line under the cursor together with
 so nothing has to be selected first: being on the thing is the whole gesture,
 and a line naming two paths opens the one the cursor is actually on rather than
 whichever came first.
+.Pp
+A relative path is tried against the pane's directory now,
+.Ql #{pane_current_path} ,
+and then the one it started in,
+.Ql #{pane_start_path} ,
+so a name printed before a
+.Ql cd
+still opens.
+A file name found in neither, such as a bare
+.Ql widget.rs
+an agent printed, is looked for under the directory whatever printed it
+started in: the pane's start directory when a shell is in front, and the
+program's own directory when anything else is, an agent or a build, since a
+program does not change directory under itself the way a shell does.
+One file of that name, or ending in that path, opens as a full path would.
+Several, or none, open a picker over every file under that directory, the
+directory in its title and the query starting as the name; Enter opens the
+row in the editor the same way.
+From the binding's
+.Ic run-shell
+the picker is a popup over the pane.
+Hidden directories,
+.Pa node_modules
+and
+.Pa target
+are not listed, nor more than 20000 files.
+.Fl n
+prints the choice instead, a
+.Ql pick NAME under DIR
+line and then one
+.Ql file
+line per match.
+.Fl -pick-in Ar dir
+is that picker on its own, the text being the name to start the query with.
+.Fl d Ar dir
+stands for both directories.
+.Pp
 .Fl s
 reads the tmux selection instead of arguments, for a binding that would rather
 select a range by hand.

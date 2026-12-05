@@ -77,6 +77,17 @@ entry per phase of the comrades port.
   inside a mirror opened the window in another of the host's sessions. The
   pickers that act on the attached client (`panes`, `run`, `theme pick`)
   had the same guess and the same fix.
+- `open` (`o` and `g o` in copy mode) on a bare file name, such as a
+  `widget.rs` an agent printed, opens that file. Before, a name not in the
+  pane's current directory fell through to the next word on the line, and a
+  word naming a directory counted, so the editor often opened on a directory
+  and showed its listing. Now only files open; a relative name is tried
+  against the pane's directory and then the one it started in; and a name
+  found in neither is looked for under the directory whatever printed it
+  started in. One match opens as a full path does, and several open a picker
+  over that directory's files with the name as the query, in a popup from the
+  binding. `open -n` lists the matches one per line. `--pick-in DIR` is the
+  picker on its own.
 - `[window_names]` no longer takes back a name you gave by hand. A window it
   had named and you then renamed (`prefix ,`, `rename-window`) went back to
   the table's name within one pass, or to the program's name once the program

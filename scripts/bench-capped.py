@@ -656,6 +656,9 @@ def conf_file():
         'bind -n M-e display-popup -B -E -w 65% -h 65% "printf POPUPREADY; sleep 0.2"',
         f'bind -n M-o display-popup -B -E -w 80% -h 70% "{BIN} switch sessions"',
         f'bind -n M-h display-popup -B -E -w 90% -h 60% "{BIN} hosts"',
+        # The file picker `open` falls back to on a bare name, over this
+        # checkout: a real project's files, the walk being the rows phase.
+        f'bind -n M-f display-popup -B -E -w 65% -h 65% "{BIN} open --pick-in {REPO} -- open.rs"',
         # The window list with its clock off, so the burst typed after the
         # first frame is measured rather than racing a commit on the pause.
         f'bind -n M-w display-popup -B -E -w 50 -h 12 '
@@ -708,6 +711,9 @@ PICKERS = [
     # fx-01's windows, under the list's title; no loading frame comes first,
     # so the title is both markers.
     ("switch windows", "M-w", b"Windows", b"Windows ]"),
+    # src/open.rs, the first row for the query it opens on; the title is on
+    # the loading frame, drawn before the directory is walked.
+    ("open file", "M-f", b"src/open.rs", b"Open a file under"),
     ("empty popup", "M-e", b"POPUPREADY", None),
 ]
 # The hosts picker has rows only with a host to list: with REMOTE, the fake

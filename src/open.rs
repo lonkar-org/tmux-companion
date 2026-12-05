@@ -192,6 +192,8 @@ fn distance_from(span: (usize, usize), cursor: usize) -> usize {
 /// like `see src/a.rs:2 and src/b.rs:9` has two right answers where only the
 /// one under the cursor is the one meant. With no cursor the order is the
 /// line's own, which is what every other caller wants.
+///
+/// One base directory and only what is found; [`look_up`] is the whole of it.
 pub fn scan_at(
     text: &str,
     cursor: Option<usize>,
@@ -199,37 +201,95 @@ pub fn scan_at(
     home: &str,
     exists: &dyn Fn(&std::path::Path) -> bool,
 ) -> Option<Target> {
+    match look_up(text, cursor, &[base.to_path_buf()], home, exists)? {
+        Lookup::Found(target) => Some(target),
+        Lookup::Search(_) => None,
+    }
+}
+
+/// What a piece of text came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Lookup {
+    /// Something to open as it is.
+    Found(Target),
+    /// A file name that no base directory has, to look for under one.
+    Search(Wanted),
+}
+
+/// A file somebody pointed at by name, without the directory it is in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wanted {
+    /// The name as written, or the end of a path: `widget.rs`, `deep/widget.rs`.
+    pub name: String,
+    /// One-based line, or zero.
+    pub line: u32,
+    /// One-based column, or zero.
+    pub column: u32,
+}
+
+/// Find what a piece of text points at, against several base directories.
+///
+/// A relative name is tried against each base in turn, so a name printed
+/// before a `cd` and one printed after both resolve. Only a regular file
+/// counts: `exists` is asked about files, and a directory never opens,
+/// because an editor on a directory shows its listing, which is not what
+/// anybody pointed at.
+///
+/// With a cursor, the word under it decides. When that word looks like a file
+/// name and no base has it, the answer is [`Lookup::Search`] for it, never a
+/// neighbouring word that happens to exist: `edited widget.rs in src` with the
+/// cursor on `widget.rs` is about the file, not the directory named after it.
+/// A cursor on a word that is not a file name, or on whitespace, keeps the
+/// nearest-word order.
+///
+/// With no cursor, a text that is one word naming nothing found is a search
+/// too, which is "open the selection" on a bare name.
+pub fn look_up(
+    text: &str,
+    cursor: Option<usize>,
+    bases: &[std::path::PathBuf],
+    home: &str,
+    exists: &dyn Fn(&std::path::Path) -> bool,
+) -> Option<Lookup> {
     let mut words = word_spans(text);
     if let Some(cursor) = cursor {
         words.sort_by_key(|(start, end, _)| distance_from((*start, *end), cursor));
         // Nearest first, and a URL is only preferred over a file when it is
         // the nearer of the two, so a cursor sitting on a path does not open a
         // browser because the line also mentioned a link.
-        for (_, _, raw) in &words {
+        for (start, end, raw) in &words {
             if let Some(url) = find_url(raw) {
-                return Some(Target::Url(url));
+                return Some(Lookup::Found(Target::Url(url)));
             }
-            if let Some(target) = file_in(raw, base, home, exists) {
-                return Some(target);
+            if let Some(target) = file_in(raw, bases, home, exists) {
+                return Some(Lookup::Found(target));
+            }
+            if distance_from((*start, *end), cursor) == 0
+                && let Some(wanted) = wanted_in(raw)
+            {
+                return Some(Lookup::Search(wanted));
             }
         }
         return None;
     }
     if let Some(url) = find_url(text) {
-        return Some(Target::Url(url));
+        return Some(Lookup::Found(Target::Url(url)));
     }
     for raw in text.split_whitespace() {
-        if let Some(target) = file_in(raw, base, home, exists) {
-            return Some(target);
+        if let Some(target) = file_in(raw, bases, home, exists) {
+            return Some(Lookup::Found(target));
         }
     }
-    None
+    match words.as_slice() {
+        [(_, _, only)] => wanted_in(only).map(Lookup::Search),
+        _ => None,
+    }
 }
 
-/// The file one word names, if it names one that exists.
+/// The file one word names, if it names one that exists under a base.
 fn file_in(
     raw: &str,
-    base: &std::path::Path,
+    bases: &[std::path::PathBuf],
     home: &str,
     exists: &dyn Fn(&std::path::Path) -> bool,
 ) -> Option<Target> {
@@ -242,17 +302,177 @@ fn file_in(
     for candidate in tries {
         let (path, line, column) = split_position(clean_token(candidate));
         for form in candidates(path) {
-            let abs = absolute(form, base, home);
-            if exists(&abs) {
-                return Some(Target::File {
-                    path: abs,
-                    line,
-                    column,
-                });
+            for base in bases {
+                let abs = absolute(form, base, home);
+                if exists(&abs) {
+                    return Some(Target::File {
+                        path: abs,
+                        line,
+                        column,
+                    });
+                }
             }
         }
     }
     None
+}
+
+/// Whether a path as written looks like it names a file: a `/` in it, or a
+/// dot with something on both sides. `widget.rs` and `src/x` do, `the` and
+/// `...` do not, which is what keeps a cursor on prose from opening a picker.
+pub fn looks_like_a_file(path: &str) -> bool {
+    if path.is_empty() || path.starts_with("~") || path.chars().all(|c| c == '.' || c == '/') {
+        return false;
+    }
+    if path.contains('/') {
+        return true;
+    }
+    path.trim_start_matches('.')
+        .split_once('.')
+        .is_some_and(|(stem, ext)| !stem.is_empty() && !ext.is_empty())
+}
+
+/// The file name a word asks for, when it looks like one.
+///
+/// The fragments a path is welded into (`Update(widget.rs)`), and never the
+/// whole word: unlike [`file_in`] there is no filesystem here to say that a
+/// name with a bracket in it is real. The position is split off and git's
+/// `a/` taken away, so the name is the one the filesystem spells.
+pub fn wanted_in(raw: &str) -> Option<Wanted> {
+    fragments(clean_token(raw))
+        .into_iter()
+        .find_map(|candidate| {
+            let (path, line, column) = split_position(clean_token(candidate));
+            let path = candidates(path).pop().unwrap_or(path);
+            let path = path.trim_start_matches("./");
+            (looks_like_a_file(path) && !path.starts_with('/')).then(|| Wanted {
+                name: path.to_string(),
+                line,
+                column,
+            })
+        })
+}
+
+/// A wanted name written back as text, `name:line:column` with whatever
+/// position it had, so the popup that picks it reads what this read.
+pub fn wanted_text(wanted: &Wanted) -> String {
+    match (wanted.line, wanted.column) {
+        (0, _) => wanted.name.clone(),
+        (l, 0) => format!("{}:{l}", wanted.name),
+        (l, c) => format!("{}:{l}:{c}", wanted.name),
+    }
+}
+
+/// A path with the home directory written `~`, for a title.
+pub fn with_tilde(path: &str, home: &str) -> String {
+    if home.is_empty() || home == "/" {
+        return path.to_string();
+    }
+    match path.strip_prefix(home) {
+        Some("") => "~".to_string(),
+        Some(rest) if rest.starts_with('/') => format!("~{rest}"),
+        _ => path.to_string(),
+    }
+}
+
+/// The directories a relative name is tried against, in order: where the
+/// pane is now, then where it started. Empty ones are left out and a
+/// repeat is tried once.
+pub fn bases(current: &str, start: &str) -> Vec<std::path::PathBuf> {
+    let mut out: Vec<std::path::PathBuf> = Vec::new();
+    for dir in [current, start] {
+        let dir = std::path::PathBuf::from(dir);
+        if !dir.as_os_str().is_empty() && !out.contains(&dir) {
+            out.push(dir);
+        }
+    }
+    out
+}
+
+/// The directory a name is looked for under when no base has it.
+///
+/// The directory the thing that printed it started in. With a shell in
+/// front, that is the pane's own start, `#{pane_start_path}`, since the
+/// shell may have `cd`'d since. With any other program in front, an agent
+/// or a build, it is that program's own directory, `#{pane_current_path}`,
+/// which a program does not change under itself the way a shell does, and
+/// which is where an agent started even when its pane did not. Either one
+/// stands in for the other when it is empty; `None` when both are.
+pub fn listing_root(current: &str, start: &str, command: &str) -> Option<std::path::PathBuf> {
+    let shell = crate::kill::is_shell(command.trim_start_matches('-'));
+    let (first, second) = if shell {
+        (start, current)
+    } else {
+        (current, start)
+    };
+    [first, second]
+        .into_iter()
+        .find(|d| !d.is_empty())
+        .map(std::path::PathBuf::from)
+}
+
+/// Whether a relative path ends in the name asked for, a whole component at
+/// a time: `deep/widget.rs` is in `src/deep/widget.rs` and `widget.rs` is
+/// not in `my-widget.rs`.
+pub fn names_the(relative: &str, name: &str) -> bool {
+    relative == name
+        || relative
+            .strip_suffix(name)
+            .is_some_and(|rest| rest.ends_with('/'))
+}
+
+/// A directory the file listing does not go into: a hidden one (`.git`,
+/// `.cache`), and the two that hold more files than the rest of a project
+/// put together and none that anybody prints the name of.
+pub fn skipped_dir(name: &str) -> bool {
+    name.starts_with('.') || name == "node_modules" || name == "target"
+}
+
+/// The most files [`files_under`] lists. A root of `$HOME` is a real
+/// possibility, and a picker over a whole home directory is no use to
+/// anybody; a project fits many times over.
+pub const MAX_LISTED: usize = 20_000;
+
+/// Every file under `root`, as paths relative to it, nearest first.
+///
+/// Breadth first, sorted within a directory, so what a cap cuts off is the
+/// deepest of it and the order is the same every time. Symlinked directories
+/// are not followed, which is what stops a loop.
+pub fn files_under(root: &std::path::Path, cap: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut queue = std::collections::VecDeque::from([std::path::PathBuf::new()]);
+    while let Some(rel) = queue.pop_front() {
+        let Ok(read) = std::fs::read_dir(root.join(&rel)) else {
+            continue;
+        };
+        let mut entries: Vec<(String, bool)> = read
+            .filter_map(Result::ok)
+            .filter_map(|e| {
+                let kind = e.file_type().ok()?;
+                let name = e.file_name().to_string_lossy().into_owned();
+                if kind.is_dir() {
+                    (!skipped_dir(&name)).then_some((name, true))
+                } else if kind.is_file() || (kind.is_symlink() && e.path().is_file()) {
+                    Some((name, false))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        entries.sort();
+        for (name, dir) in entries {
+            let path = rel.join(&name);
+            if dir {
+                queue.push_back(path);
+            } else {
+                out.push(path.to_string_lossy().into_owned());
+                if out.len() >= cap {
+                    return out;
+                }
+            }
+        }
+    }
+    out
 }
 
 /// One application's command, with the target filled in.
@@ -704,6 +924,169 @@ mod scan_at_tests {
             ))
             .ends_with("src/a.rs")
         );
+    }
+}
+
+#[cfg(test)]
+mod look_up_tests {
+    use super::*;
+    use std::path::{Path, PathBuf};
+
+    fn files(names: &'static [&'static str]) -> impl Fn(&Path) -> bool {
+        move |p: &Path| names.iter().any(|n| p == Path::new(n))
+    }
+
+    fn search(name: &str, line: u32, column: u32) -> Option<Lookup> {
+        Some(Lookup::Search(Wanted {
+            name: name.into(),
+            line,
+            column,
+        }))
+    }
+
+    #[test]
+    fn a_name_not_found_is_searched_for_not_swapped_for_a_neighbour() {
+        // The bug: the cursor on `widget.rs`, which is not in the pane's
+        // directory, fell through to `src`, a directory that is, and the
+        // editor opened on its listing. `exists` answers for files only, so
+        // `src` is no longer a candidate either way.
+        let fs = files(&[]);
+        let base = [PathBuf::from("/proj")];
+        assert_eq!(
+            look_up("edited widget.rs:12 in src", Some(8), &base, "/h", &fs),
+            search("widget.rs", 12, 0)
+        );
+    }
+
+    #[test]
+    fn each_base_is_tried_in_turn() {
+        let fs = files(&["/proj/src/a.rs"]);
+        let bases = [PathBuf::from("/proj/docs"), PathBuf::from("/proj")];
+        assert_eq!(
+            look_up("src/a.rs:3", Some(0), &bases, "/h", &fs),
+            Some(Lookup::Found(Target::File {
+                path: "/proj/src/a.rs".into(),
+                line: 3,
+                column: 0
+            }))
+        );
+    }
+
+    #[test]
+    fn a_cursor_on_prose_still_finds_the_nearest_file() {
+        let fs = files(&["/proj/a.rs"]);
+        let base = [PathBuf::from("/proj")];
+        assert!(matches!(
+            look_up("see a.rs here", Some(10), &base, "/h", &fs),
+            Some(Lookup::Found(_))
+        ));
+        // And a line of prose with no file anywhere is nothing at all.
+        assert_eq!(look_up("just words", Some(1), &base, "/h", &fs), None);
+    }
+
+    #[test]
+    fn a_selected_bare_name_is_a_search() {
+        let fs = files(&[]);
+        let base = [PathBuf::from("/proj")];
+        assert_eq!(
+            look_up("Update(deep/widget.rs)", None, &base, "/h", &fs),
+            search("deep/widget.rs", 0, 0)
+        );
+        assert_eq!(look_up("two words.rs", None, &base, "/h", &fs), None);
+    }
+
+    #[test]
+    fn what_looks_like_a_file() {
+        for yes in ["widget.rs", "src/x", ".env.local", "a/b.c", "Makefile.am"] {
+            assert!(looks_like_a_file(yes), "{yes}");
+        }
+        for no in [
+            "the", "...", ".", "..", "/", "~", "~/x.rs", "e.", ".bashrc", "",
+        ] {
+            assert!(!looks_like_a_file(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn a_wanted_name_loses_its_diff_prefix_and_its_dot_slash() {
+        assert_eq!(wanted_in("b/src/x.rs:4:2").unwrap().name, "src/x.rs");
+        assert_eq!(wanted_in("./x.rs").unwrap().name, "x.rs");
+        assert!(
+            wanted_in("/abs/x.rs").is_none(),
+            "an absolute path is not a name"
+        );
+    }
+
+    #[test]
+    fn a_wanted_name_goes_back_to_text_the_way_it_came() {
+        for text in ["deep/w.rs", "w.rs:3", "w.rs:3:7"] {
+            assert_eq!(wanted_text(&wanted_in(text).unwrap()), text);
+        }
+    }
+
+    #[test]
+    fn home_is_a_tilde_in_a_title() {
+        assert_eq!(with_tilde("/Users/me/proj", "/Users/me"), "~/proj");
+        assert_eq!(with_tilde("/Users/me", "/Users/me"), "~");
+        assert_eq!(with_tilde("/Users/meow", "/Users/me"), "/Users/meow");
+        assert_eq!(with_tilde("/srv", ""), "/srv");
+    }
+
+    #[test]
+    fn bases_are_now_then_start_without_repeats() {
+        assert_eq!(
+            bases("/p/docs", "/p"),
+            vec![PathBuf::from("/p/docs"), "/p".into()]
+        );
+        assert_eq!(bases("/p", "/p"), vec![PathBuf::from("/p")]);
+        assert_eq!(bases("", "/p"), vec![PathBuf::from("/p")]);
+        assert!(bases("", "").is_empty());
+    }
+
+    #[test]
+    fn a_shell_lists_where_the_pane_started_and_a_program_where_it_is() {
+        assert_eq!(listing_root("/p/docs", "/p", "zsh"), Some("/p".into()));
+        assert_eq!(listing_root("/p/docs", "/p", "-bash"), Some("/p".into()));
+        // An agent's own directory, which is where it started.
+        assert_eq!(listing_root("/q", "/home", "2.1.3"), Some("/q".into()));
+        // Unknown: whichever is known, and today's directory last of all.
+        assert_eq!(listing_root("/p/docs", "", "zsh"), Some("/p/docs".into()));
+        assert_eq!(listing_root("", "", "zsh"), None);
+    }
+
+    #[test]
+    fn a_name_matches_whole_components_from_the_end() {
+        assert!(names_the("src/deep/widget.rs", "widget.rs"));
+        assert!(names_the("src/deep/widget.rs", "deep/widget.rs"));
+        assert!(names_the("widget.rs", "widget.rs"));
+        assert!(!names_the("src/my-widget.rs", "widget.rs"));
+        assert!(!names_the("src/deep/widget.rs", "eep/widget.rs"));
+    }
+
+    #[test]
+    fn the_listing_is_nearest_first_skips_the_heavy_and_stops_at_the_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for f in [
+            "top.rs",
+            "src/a.rs",
+            "src/deep/b.rs",
+            ".git/config",
+            "node_modules/x/index.js",
+            "target/debug/out",
+            ".env",
+        ] {
+            let p = root.join(f);
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, "").unwrap();
+        }
+        std::fs::create_dir_all(root.join("empty")).unwrap();
+        assert_eq!(
+            files_under(root, 100),
+            vec![".env", "top.rs", "src/a.rs", "src/deep/b.rs"]
+        );
+        assert_eq!(files_under(root, 2), vec![".env", "top.rs"]);
+        assert!(files_under(&root.join("missing"), 10).is_empty());
     }
 }
 
