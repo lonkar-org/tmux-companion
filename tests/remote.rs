@@ -1224,6 +1224,77 @@ fn a_hosts_other_sessions_stay_listed_beside_an_open_mirror() {
     let _ = client.wait();
 }
 
+/// A host with no tmux server running: the link comes up, says it has no
+/// sessions, and a session made there from here starts B's server, opens as
+/// a mirror, and stays when the mirror closes.
+#[test]
+fn a_session_is_made_on_a_host_with_no_tmux_server() {
+    let Some(p) = Pair::start("noserver") else {
+        return;
+    };
+    p.a_config(
+        &p.fake_ssh(),
+        "poll_secs = 1\n[project]\ndirs_source = \"none\"\n[switcher]\nannounce = false",
+    );
+    let (_, _, up) = p.b.tmux(&p.bin, &["list-sessions"]);
+    assert!(!up, "B starts with no tmux server");
+    p.a.must(&p.bin, &["new-session", "-d", "-s", "here"]);
+    let mut client = p.a_client("here");
+
+    let (out, err, ok) = p.a(&["hosts", "connect", "b"]);
+    assert!(ok, "a host with no tmux server still connects: {out}{err}");
+    let listed = p.hosts_until(15, |o| o.contains("link up"));
+    eprintln!("hosts with B empty:\n{listed}");
+
+    // Made and gone to from a pane of `here`, as typed there or run by M-s:
+    // inside tmux, so the client it is run from is the one that goes.
+    let start = format!(
+        "env PATH='{}:{}' '{}' sessions start web@b",
+        p.bin.display(),
+        std::env::var("PATH").unwrap_or_default(),
+        binary().display()
+    );
+    p.a.must(&p.bin, &["send-keys", "-t", "=here:", &start, "Enter"]);
+    let client_session = || {
+        p.a.tmux(&p.bin, &["list-clients", "-F", "#{client_session}"])
+            .0
+    };
+    wait_until(
+        15,
+        || client_session() == "web@b",
+        || {
+            format!(
+                "A's client is in {:?}; the mirror pane says:\n{}\nB has: {:?}",
+                client_session(),
+                p.a.tmux(&p.bin, &["capture-pane", "-p", "-t", "=web@b:"]).0,
+                p.b.tmux(&p.bin, &["list-sessions"]),
+            )
+        },
+    );
+    wait_until(
+        15,
+        || p.b.tmux(&p.bin, &["has-session", "-t", "=web"]).2,
+        || format!("no web on B: {:?}", p.b.tmux(&p.bin, &["list-sessions"])),
+    );
+    p.hosts_until(15, |o| o.contains("web@b"));
+
+    // Closing the mirror leaves B's new session and its server.
+    let (grouped, _) = grouped_on_b(&p, "web").expect("grouped");
+    p.b.must(&p.bin, &["detach-client", "-s", &format!("={grouped}")]);
+    wait_until(
+        10,
+        || client_session() == "here",
+        || format!("A's client is in {:?}", client_session()),
+    );
+    assert_eq!(
+        p.b.tmux(&p.bin, &["list-sessions", "-F", "#S"]).0,
+        "web",
+        "B's new session stays"
+    );
+    let _ = client.kill();
+    let _ = client.wait();
+}
+
 /// A session made on B starts where it was asked to: `~/proj` is B's home,
 /// whatever A's is; a directory B doesn't have makes nothing and the mirror
 /// pane says so. In `M-s`, a typed `docs@b` and ctrl-o on one of B's rows
