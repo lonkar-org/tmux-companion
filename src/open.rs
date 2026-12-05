@@ -335,7 +335,7 @@ pub fn looks_like_a_file(path: &str) -> bool {
 /// The file name a word asks for, when it looks like one.
 ///
 /// The fragments a path is welded into (`Update(widget.rs)`), and never the
-/// whole word: unlike [`file_in`] there is no filesystem here to say that a
+/// whole word: unlike `file_in` there is no filesystem here to say that a
 /// name with a bracket in it is real. The position is split off and git's
 /// `a/` taken away, so the name is the one the filesystem spells.
 pub fn wanted_in(raw: &str) -> Option<Wanted> {
