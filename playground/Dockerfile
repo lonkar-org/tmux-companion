@@ -67,7 +67,14 @@ FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5
 # The user gets a fixed uid and gid, and USER below names them by number, so
 # a runtime checking runAsNonRoot can tell it is not root without reading
 # /etc/passwd.
-RUN apk add --no-cache \
+#
+# `apk upgrade` first: the base is pinned by digest, and Alpine ships a fixed
+# busybox or openssl to its repository days before it rebuilds the image. On
+# 2026-12-05 the v0.11.0 build failed its vulnerability scan on seven fixable
+# HIGHs in alpine 3.24.4's own packages, with no newer 3.24 image to bump to.
+# Upgrading here is what makes "fixed by a rebuild" in playground.yml true.
+RUN apk upgrade --no-cache \
+ && apk add --no-cache \
       tmux tmux-doc zsh bash git neovim zoxide \
       mandoc \
       ncurses ncurses-terminfo less procps-ng \

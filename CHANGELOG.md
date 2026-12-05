@@ -3,6 +3,16 @@
 Kept in the shape [keep a changelog](https://keepachangelog.com) suggests, one
 entry per phase of the comrades port.
 
+## Unreleased
+
+### Fixed
+
+- The playground image is built again. The 0.11.0 build failed its
+  vulnerability scan on seven HIGH findings in Alpine 3.24.4's busybox and
+  openssl, fixed in Alpine's packages but not yet in a base image, so it was
+  never published. The image now upgrades its Alpine packages when it is
+  built.
+
 ## 0.11.0 - 2026-12-05
 
 Improving sessions usage across hosts, fixes for sessions crashes, open in copy-mode, window rename bug, etc.
