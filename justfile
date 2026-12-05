@@ -28,6 +28,10 @@
 
 set shell := ["bash", "-uc"]
 
+# The markdownlint-cli2 that lint-md and lint-md-docker run, the version
+# .github/workflows/markdown.yml pins.
+markdownlint := "markdownlint-cli2@0.23.0"
+
 # Pinned above the alphabetical run, not sorted into it: a bare `just` runs
 # whichever recipe comes FIRST, and sorting this one into place would put
 # `act-ci` there and make the no-argument command spin up Docker.
@@ -264,7 +268,12 @@ lint:
 # markdownlint over every Markdown file, the way the markdown job does. The
 # version is the one markdown.yml pins; .markdownlint.jsonc has the rules.
 lint-md:
-    npx --yes markdownlint-cli2@0.23.0
+    npx --yes {{markdownlint}}
+
+# lint-md in a node container, for when the machine's own node is broken.
+# Arguments go to markdownlint-cli2; none lints what lint-md does.
+lint-md-docker *args:
+    ./scripts/lint-md-docker.sh {{markdownlint}} {{args}}
 
 # Regenerate src/presets/nf-md-names.tsv, the glyph names the branch-prefix
 # lookup searches, from one Nerd Fonts release: VERSION and the sha256 of its
