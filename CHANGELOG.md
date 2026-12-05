@@ -3,7 +3,9 @@
 Kept in the shape [keep a changelog](https://keepachangelog.com) suggests, one
 entry per phase of the comrades port.
 
-## Unreleased
+## 0.11.0 - 2026-12-05
+
+Improving sessions usage across hosts, fixes for sessions crashes, open in copy-mode, window rename bug, etc.
 
 ### Added
 
