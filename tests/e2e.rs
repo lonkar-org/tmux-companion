@@ -828,7 +828,9 @@ fn a_new_window_from_a_popup_lands_in_the_pressing_clients_session() {
     });
     // A second client, on a session grouped with `i` the way a mirror's is.
     h.inner_tmux(&["new-session", "-d", "-t", "=i", "-s", "i~vm"]);
-    let attach = format!("env -u TMUX tmux -L {} attach -t '=i~vm'", h.inner);
+    // `-u`: the picker's title is drawn in its border, which a client that
+    // isn't sure of UTF-8 (CI has no UTF-8 locale) draws as `qqq` without it.
+    let attach = format!("env -u TMUX tmux -u -L {} attach -t '=i~vm'", h.inner);
     h.outer_tmux(&["new-window", "-t", "o:1", &attach]);
     h.wait_for("the second client to attach", || {
         h.inner_tmux(&["list-clients"]).lines().count() == 2
@@ -841,10 +843,34 @@ fn a_new_window_from_a_popup_lands_in_the_pressing_clients_session() {
     let (before_i, before_web) = (windows("i"), windows("web"));
 
     h.outer_tmux(&["send-keys", "-t", "o:1", "M-c"]);
-    h.wait_for("the new-window picker", || {
-        h.outer_tmux(&["capture-pane", "-p", "-t", "o:1"])
-            .contains("New window at")
-    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !h
+        .outer_tmux(&["capture-pane", "-p", "-t", "o:1"])
+        .contains("enter open window")
+    {
+        assert!(
+            Instant::now() < deadline,
+            "timed out waiting for the new-window picker; screen: {:?} clients: {:?} panes: {:?} outer: {:?}",
+            h.outer_tmux(&["capture-pane", "-p", "-t", "o:1"]),
+            h.inner_tmux(&[
+                "list-clients",
+                "-F",
+                "#{client_name} #{client_session} #{client_width}x#{client_height} #{client_flags}"
+            ]),
+            h.inner_tmux(&[
+                "list-panes",
+                "-a",
+                "-F",
+                "#{session_name} #{pane_current_command}"
+            ]),
+            h.outer_tmux(&[
+                "list-windows",
+                "-F",
+                "#{window_index} #{pane_current_command} #{pane_dead}"
+            ]),
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
     h.outer_tmux(&["send-keys", "-t", "o:1", "Enter"]);
     h.wait_for("a new window anywhere", || {
         windows("i") + windows("web") > before_i + before_web
