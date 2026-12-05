@@ -65,6 +65,12 @@ entry per phase of the comrades port.
 
 ### Fixed
 
+- Closing a mirror session no longer crashes the host's tmux on 3.4 and
+  3.5a. The host's grouped session was closed by `destroy-unattached` as
+  this machine's client detached, and those versions sometimes crashed
+  doing it (SIGSEGV in `server_client_loop`), taking every session on the
+  host with them. The grouped session is now killed by a command after the
+  client has gone, and `destroy-unattached` is `off` on it.
 - `[window_names]` no longer takes back a name you gave by hand. A window it
   had named and you then renamed (`prefix ,`, `rename-window`) went back to
   the table's name within one pass, or to the program's name once the program

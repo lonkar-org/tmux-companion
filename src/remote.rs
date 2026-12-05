@@ -1237,8 +1237,19 @@ pub async fn open_with(host: &str, remote: &str, shim: &Shim, detach: bool) -> a
 /// The remote command the shim runs through the host command, one shell
 /// line: make sure the session is there (or make it, with `create`, or start
 /// it as a project with `dir`), then a grouped session for this machine's
-/// mirror attached to it, with `@tc-mirror` naming this machine, its bar off
-/// and gone when this machine detaches, then the window and pane asked for.
+/// mirror attached to it, with `@tc-mirror` naming this machine and its bar
+/// off, then the window and pane asked for; and when the attach ends, the
+/// grouped session killed, with the attach's own exit status kept.
+///
+/// Killed by a command after the client has gone, and never by
+/// `destroy-unattached`, which is set `off` on it whatever the host sets.
+/// tmux 3.4 and 3.5a destroying the session as its last client detached
+/// crashed the host's whole server (SIGSEGV in `server_client_loop`), every
+/// session on it with it: seen on CI's macOS and Ubuntu runners in about
+/// half of the mirror-detach test's runs, never on 3.7c. With the client
+/// gone first, nothing points at the session when it goes. `trap '' HUP`
+/// keeps the shell alive to do it when the connection drops; tmux sets its
+/// own SIGHUP handler, so the client still ends.
 /// `detach-on-destroy on` is the grouped session's own: when the session's
 /// last pane goes, a host with it `off` moved this client to another of its
 /// sessions, so `vagrant@vm` went on showing `workspace` and every mirror
@@ -1248,12 +1259,13 @@ pub async fn open_with(host: &str, remote: &str, shim: &Shim, detach: bool) -> a
 /// of letters, digits, `-` and `_`, and a pane is `%` and digits or left out.
 pub fn remote_line(remote: &str, grouped: &str, machine: &str, shim: &Shim) -> String {
     use crate::link::quote;
-    let (exact, grouped, first) = match &shim.dir {
+    let (exact, grouped, grouped_exact, first) = match &shim.dir {
         // The host's project command names the session, and prints the name
         // it used: the attach follows that rather than a guess made here.
         Some(dir) => (
             "\"=$s\"".to_string(),
             format!("\"$s~{machine}\""),
+            format!("\"=$s~{machine}\""),
             format!(
                 "s=$(tmux-companion project --detached {}) || exit 1; ",
                 quote(dir)
@@ -1278,11 +1290,11 @@ pub fn remote_line(remote: &str, grouped: &str, machine: &str, shim: &Shim) -> S
             } else {
                 format!("tmux has-session -t {exact} 2>/dev/null || exit {GONE}; ")
             };
-            (exact, quote(grouped), first)
+            (exact, quote(grouped), quote(&format!("={grouped}")), first)
         }
     };
     let mut line = format!(
-        "{first}exec tmux new-session -A -t {exact} -s {grouped} \\; set-option {} {} \\; set-option status off \\; set-option destroy-unattached on \\; set-option detach-on-destroy on",
+        "trap '' HUP; {first}tmux new-session -A -t {exact} -s {grouped} \\; set-option {} {} \\; set-option status off \\; set-option destroy-unattached off \\; set-option detach-on-destroy on",
         crate::link::MIRROR_OPTION,
         quote(machine),
     );
@@ -1292,6 +1304,9 @@ pub fn remote_line(remote: &str, grouped: &str, machine: &str, shim: &Shim) -> S
     if let Some(p) = shim.pane.as_deref().filter(|p| pane_id_ok(p)) {
         line.push_str(&format!(" \\; select-pane -t {p}"));
     }
+    line.push_str(&format!(
+        "; st=$?; tmux kill-session -t {grouped_exact} 2>/dev/null; exit $st"
+    ));
     line
 }
 
@@ -1822,11 +1837,18 @@ mod tests {
         let line = remote_line("docs", "docs~mac", "mac", &shim);
         assert!(
             line.starts_with(&format!(
-                "tmux has-session -t '=docs' 2>/dev/null || {{ [ -d \"$HOME\"'/proj x' ] || exit {NO_DIR}; tmux new-session -d -s docs -c \"$HOME\"'/proj x'; }}; "
+                "trap '' HUP; tmux has-session -t '=docs' 2>/dev/null || {{ [ -d \"$HOME\"'/proj x' ] || exit {NO_DIR}; tmux new-session -d -s docs -c \"$HOME\"'/proj x'; }}; "
             )),
             "{line}"
         );
         assert!(line.contains("set-option detach-on-destroy on"), "{line}");
+        // The grouped session goes by a command once the client has left,
+        // never by destroy-unattached (tmux 3.4 and 3.5a crashed on that).
+        assert!(line.contains("set-option destroy-unattached off"), "{line}");
+        assert!(
+            line.ends_with("; st=$?; tmux kill-session -t '=docs~mac' 2>/dev/null; exit $st"),
+            "{line}"
+        );
         assert!(shim_line("tc", "vm", "docs", &shim).ends_with(" --create --in '~/proj x'"));
         // Without --create there is nothing to start anywhere.
         let plain = Shim {
@@ -2171,7 +2193,7 @@ mod tests {
         );
         assert!(said.contains("[set-option][status][off]"), "{said}");
         assert!(
-            said.contains("[set-option][destroy-unattached][on]"),
+            said.contains("[set-option][destroy-unattached][off]"),
             "{said}"
         );
         assert!(!dir.path().join("pwned").exists(), "a name ran something");
@@ -2221,7 +2243,7 @@ mod tests {
         let line = remote_line("ignored", "ignored~mac", "mac", &shim);
         assert!(
             line.starts_with(&format!(
-                "s=$(tmux-companion project --detached {}) || exit 1; ",
+                "trap '' HUP; s=$(tmux-companion project --detached {}) || exit 1; ",
                 crate::link::quote(nasty)
             )),
             "{line}"

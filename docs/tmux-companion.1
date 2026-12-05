@@ -1963,7 +1963,13 @@ so this machine keeps its own current window there and two machines don't
 collide.
 The grouped session carries
 .Ql @tc-mirror ,
-has its bar off, and goes when this machine detaches.
+has its bar off, and is killed once this machine's client has left it.
+It is never closed by
+.Ql destroy-unattached ,
+which it sets
+.Ql off :
+tmux 3.4 and 3.5a crashed when that closed a grouped session as its last
+client detached, and took every session on the host with them.
 It sets
 .Ql detach-on-destroy on
 for itself, whatever the host sets globally: when the last pane of

@@ -357,6 +357,47 @@ impl Drop for Pair {
     }
 }
 
+/// The tmux crash reports macOS wrote after `since`, first lines of each:
+/// the witness for B's server dying in the mirror detach on tmux 3.4 and
+/// 3.5a. A server log (`-vv`) slowed tmux enough that the race never came
+/// in eight CI runs, where it had in about half without it. Read-only, and
+/// only on failure. Elsewhere it says there is nowhere to look.
+fn tmux_crash_reports(since: std::time::SystemTime) -> String {
+    let Some(home) = std::env::var_os("HOME") else {
+        return "no HOME".to_string();
+    };
+    let mut out = String::new();
+    for dir in [
+        PathBuf::from(&home).join("Library/Logs/DiagnosticReports"),
+        PathBuf::from("/Library/Logs/DiagnosticReports"),
+    ] {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let recent = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .is_ok_and(|t| t >= since);
+            if !name.starts_with("tmux") || !recent {
+                continue;
+            }
+            let text = std::fs::read_to_string(e.path()).unwrap_or_default();
+            out.push_str(&format!("-- {}\n", e.path().display()));
+            for l in text.lines().take(80) {
+                out.push_str(l);
+                out.push('\n');
+            }
+        }
+    }
+    if out.is_empty() {
+        "none found (not macOS, or tmux did not crash)".to_string()
+    } else {
+        out
+    }
+}
+
 /// Wait for `cond`, or fail saying what was waited for.
 fn wait_for(secs: u64, what: &str, mut cond: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(secs);
@@ -993,7 +1034,7 @@ fn a_remote_session_opens_as_a_mirror_session_and_closes_with_a_detach() {
         .0
     };
     assert_eq!(b_opt("status"), "off");
-    assert_eq!(b_opt("destroy-unattached"), "on");
+    assert_eq!(b_opt("destroy-unattached"), "off");
     let (b_list, _, _) = p.b(&["switch", "sessions", "--print"]);
     assert_eq!(b_list.trim(), "api", "B's own list leaves the view out");
 
@@ -1088,6 +1129,7 @@ fn a_remote_session_opens_as_a_mirror_session_and_closes_with_a_detach() {
 
     // A detach on B: the shim ends cleanly, api@b closes, and A's client is
     // back where it came from.
+    let began = std::time::SystemTime::now() - Duration::from_secs(60);
     p.b.must(&p.bin, &["detach-client", "-s", &format!("={grouped}")]);
     let deadline = Instant::now() + Duration::from_secs(10);
     while client_session() != "here" {
@@ -1096,7 +1138,7 @@ fn a_remote_session_opens_as_a_mirror_session_and_closes_with_a_detach() {
         // cleanly), the mirror session closing, the client moving.
         assert!(
             Instant::now() < deadline,
-            "never: A's client back in here\nA's client is in: {:?}\nthe mirror pane says:\n{}\nA has:\n{}\nB has:\n{}\nB's clients:\n{}",
+            "never: A's client back in here\nA's client is in: {:?}\nthe mirror pane says:\n{}\nA has:\n{}\nB has:\n{:?}\nB's clients:\n{}\ntmux crash reports since the test began:\n{}",
             client_session(),
             p.a.tmux(&p.bin, &["capture-pane", "-p", "-t", "=api@b:"]).0,
             p.a.tmux(
@@ -1109,12 +1151,13 @@ fn a_remote_session_opens_as_a_mirror_session_and_closes_with_a_detach() {
                 ]
             )
             .0,
-            p.b.tmux(&p.bin, &["list-sessions"]).0,
+            p.b.tmux(&p.bin, &["list-sessions"]),
             p.b.tmux(
                 &p.bin,
                 &["list-clients", "-F", "#{client_name} #{client_session}"]
             )
             .0,
+            tmux_crash_reports(began),
         );
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -1123,6 +1166,14 @@ fn a_remote_session_opens_as_a_mirror_session_and_closes_with_a_detach() {
     wait_for(5, "the grouped session gone", || {
         grouped_on_b(&p, "api").is_none()
     });
+    // B's own session, and so B's server, outlived the detach: on tmux 3.4
+    // and 3.5a, destroy-unattached tearing the grouped session down as its
+    // client left crashed the server.
+    assert_eq!(
+        p.b.tmux(&p.bin, &["list-sessions", "-F", "#S"]).0,
+        "api",
+        "B's own session stays"
+    );
     let _ = client.kill();
     let _ = client.wait();
 }
