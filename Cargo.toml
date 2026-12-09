@@ -68,7 +68,7 @@ unicode-width = "0.2"
 # The link to another host's daemon: Cap'n Proto RPC over the stdio of an ssh
 # session. The Rust the schema compiles to is committed beside it in
 # schema/, so no build needs the `capnp` tool; `just capnp` regenerates it.
-capnp       = "0.27.2"
+capnp       = "0.28.4"
 capnp-rpc   = "0.27.0"
 futures     = "0.3.34"
 tokio-util  = { version = "0.7.19", features = ["compat"] }
