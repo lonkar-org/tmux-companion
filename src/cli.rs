@@ -195,6 +195,18 @@ pub enum Cmd {
     /// Print what somebody would otherwise have to ask you for
     Doctor,
 
+    /// Install the newest release in place of this one, restart the daemon on
+    /// it, and print the changelog from this version to that one
+    Update {
+        /// Say whether a newer release is out and what changed, and install
+        /// nothing
+        #[arg(long)]
+        check: bool,
+        /// Install the newest release even when this version is as new or newer
+        #[arg(long)]
+        force: bool,
+    },
+
     /// What the tool offers, whether each is on for you, and a way to add what
     /// is missing
     Setup {
@@ -1348,6 +1360,7 @@ pub async fn run(command: Cmd) -> anyhow::Result<()> {
         Cmd::Note { text, pane, clear } => crate::note::run(text, pane, clear).await?,
         Cmd::Cheatsheet { print } => run_cheatsheet(print).await?,
         Cmd::Doctor => crate::doctor::run().await?,
+        Cmd::Update { check, force } => crate::update::run(crate::update::Ask { check, force })?,
         Cmd::Hosts { action, print } => crate::hosts::run(action, print).await?,
         Cmd::Host { action } => crate::remote::run(action).await?,
         Cmd::Bridge { methods } => crate::link::bridge::run(methods).await?,

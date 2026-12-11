@@ -118,6 +118,9 @@ background job survives it. `ports --kill` is the same escalation on one
 pid.
 - `kill --ask` looks before it asks: a shell at its prompt is refused with no
   question, anything else gets tmux's confirmation naming the program and pid.
+- `update` installs the newest release the way `scripts/install.sh` does,
+  checksum first, or hands over to `brew upgrade` or `cargo install`, and
+  prints the changelog between the two versions.
 - `doctor` reads tmux's options and says which cost something, where
   `tmux-plugins/tmux-sensible` set them for you. It sets nothing, so a
   tmux.conf stays the only place an option comes from.

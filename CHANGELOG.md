@@ -5,6 +5,14 @@ entry per phase of the comrades port.
 
 ## Unreleased
 
+### Added
+
+- `update` installs the newest release in place of this binary, checked
+  against the release's `checksums.txt`, restarts a running daemon on it and
+  prints the changelog from this version to that one. A Homebrew or `cargo
+  install` binary is upgraded by its own tool. `update --check` says what's
+  out and what changed and installs nothing.
+
 ### Fixed
 
 - The playground image is built again. The 0.11.0 build failed its

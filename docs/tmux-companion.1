@@ -3032,6 +3032,37 @@ turns the lookup off, and so does the ascii glyph preset, since a looked-up
 glyph has no 7-bit form.
 .Sh DIAGNOSTICS
 .Bl -tag -width Ds
+.It Ic update Op Fl -check | Fl -force
+Installs the newest release in place of this binary and prints the changelog
+from this version to that one, newest first, each section under its version
+and date.
+The release is the newest tag on GitHub; its archive for this machine is
+checked against the release's
+.Pa checksums.txt
+before anything moves, and a mismatch installs nothing.
+A binary Homebrew installed is upgraded with
+.Ql brew upgrade tmux-companion ,
+one from
+.Ql cargo install
+with
+.Ql cargo install --locked tmux-companion ,
+and any other is replaced where it is, the manual beside it too when
+.Pa ../share/man/man1
+exists.
+A daemon that was running is restarted on the new binary.
+.Fl -check
+says whether a newer release is out and prints what changed, and installs
+nothing.
+.Fl -force
+installs the newest release even when this version is the same or newer,
+which replaces a source build with the released one.
+Needs
+.Xr curl 1 ,
+.Xr tar 1
+and
+.Xr shasum 1
+or
+.Xr sha256sum 1 .
 .It Ic doctor
 What a bug report needs: the version, the socket, what the config says, the
 last line of the daemon log, whether either autosave is running and when it
