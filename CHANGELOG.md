@@ -3,7 +3,11 @@
 Kept in the shape [keep a changelog](https://keepachangelog.com) suggests, one
 entry per phase of the comrades port.
 
-## Unreleased
+## 0.12.0 - 2026-12-14
+
+A video, song, picture or PDF on another machine opens on this one now, without copying it over first. In a mirror session, `play FILE` or `open` in copy mode hands it to your own player, and a video or song is read over the link as it plays, so you can skip around in it without waiting for the whole file. Both machines need 0.12.0 for that. The players are separate apps and VLC hasn't been tried with a screen reader yet.
+
+`tmux-companion update` installs the newest release and prints what changed since yours, starting with the release after this one. To get to 0.12.0, upgrade the way you installed it.
 
 ### Added
 
@@ -29,8 +33,8 @@ entry per phase of the comrades port.
 - The playground image is built again. The 0.11.0 build failed its
   vulnerability scan on seven HIGH findings in Alpine 3.24.4's busybox and
   openssl, fixed in Alpine's packages but not yet in a base image, so it was
-  never published. The image now upgrades its Alpine packages when it is
-  built.
+  never published. The image is on Alpine 3.25 now and upgrades its packages
+  when it is built.
 
 ## 0.11.0 - 2026-12-05
 
