@@ -2532,12 +2532,75 @@ come back to.
 always opens a mirror session, since a handover has to have a client to hand
 over, and so do an inbox pick and a host's directory, which chain a pane or a
 project onto the attach that only the mirror's attach carries.
+.Ss Media from a host
+A video, a song, a picture or a PDF on a host plays or shows on this machine
+when it's opened in a mirror session.
+The host names the file's kind, never an app: this machine picks the app from
+its own
+.Ic [media]
+section, QuickTime Player for what it plays and VLC for the rest on macOS,
+Preview for pictures and PDFs, and on Linux VLC and the first installed of
+Loupe, Eye of GNOME and Gwenview, or Papers, Evince and Okular.
+Video and audio play from a gateway on 127.0.0.1 that reads the file from the
+host a range at a time over the link, so a seek costs a round trip and not the
+file.
+Pictures and PDFs are fetched whole first, up to
+.Ic max_fetch_mb ,
+into a directory only this user can read.
+Opening is said on the message line of every client in a mirror session to
+the host, as
+.Ql playing rec.mkv from vm in VLC ,
+since focus moves to another app, and an offer that isn't acted on says why
+the same way.
+.Pp
+The players are outside tmux-companion, so what a screen reader gets from one
+is that app's: a11y: limited.
+QuickTime Player and Preview are Apple's own; VLC hasn't been tried with
+VoiceOver or Orca.
+.Pp
+The host only reads a file somebody opened there, by a handle of 16 random
+bytes it made for this machine, and only while one of this machine's mirror
+sessions has a client in it.
+The gateway answers GET and HEAD from this machine only, on a URL holding 16
+random bytes of its own, and stops once nothing has been read for six hours.
+A crafted file can still exploit a bug in the player, the same as one copied
+by hand.
+.Bl -tag -width Ds
+.It Ic play Ar file Op Fl -pane Ar id
+On a host: offer
+.Ar file
+to the machine whose mirror session shows this pane, or, with no mirror
+showing it, open it here.
+Prints
+.Ql offered rec.mkv to mac
+or what it opened, or why not.
+.Ic open
+in copy mode does the same for a media file.
+.It Ic media Op Fl -print
+What's playing here from other hosts, one line each in the order it started,
+.Ql rec.mkv, 1.2 GB, from vm, playing in VLC, last read 2m ago ,
+then the last offers that weren't opened and why.
+The lines are the only view, so
+.Fl -print
+changes nothing.
+.It Ic media open Ar host : Ns Ar path
+Ask
+.Ar host
+for a file and open it here, while a mirror session to it is open;
+.Ql ~
+is the host's home.
+.It Ic media stop Ar name | Fl -all
+Forget a stream, or every one, so its URL answers nothing.
+.El
 .Sh COPY MODE AND OPENING
 .Bl -tag -width Ds
 .It Ic open Oo Ar text Oc Op Fl s , Fl i , Fl n , Fl d Ar dir , Fl -pane Ar id , Fl -cursor-x Ar column , Fl -pick-in Ar dir
 Open what is in the text: a URL goes to a browser, a
 .Ql path:line:column
-opens an editor there.
+opens an editor there, and a video, a song, a picture or a PDF goes to its
+player, as
+.Ic play
+sends it.
 Only a file opens; a word naming a directory is passed over.
 .Fl -cursor-x
 names the column the cursor is in, and what sits under it wins.
@@ -2767,7 +2830,7 @@ The sections are
 .Ic [window_names] , [notify] , [agents] , [project] , [autosave] ,
 .Ic [sessions] , [[restore.program]] , [run] , [clipboard] , [theme] , [bar] ,
 .Ic [picker] , [journal] , [online] , [open] , [earcons] , [chunk] ,
-.Ic [keys] , [switcher]
+.Ic [keys] , [switcher] , [media]
 and
 .Ic [[hosts]] .
 A
@@ -3032,6 +3095,37 @@ turns the lookup off, and so does the ascii glyph preset, since a looked-up
 glyph has no 7-bit form.
 .Sh DIAGNOSTICS
 .Bl -tag -width Ds
+.It Ic update Op Fl -check | Fl -force
+Installs the newest release in place of this binary and prints the changelog
+from this version to that one, newest first, each section under its version
+and date.
+The release is the newest tag on GitHub; its archive for this machine is
+checked against the release's
+.Pa checksums.txt
+before anything moves, and a mismatch installs nothing.
+A binary Homebrew installed is upgraded with
+.Ql brew upgrade tmux-companion ,
+one from
+.Ql cargo install
+with
+.Ql cargo install --locked tmux-companion ,
+and any other is replaced where it is, the manual beside it too when
+.Pa ../share/man/man1
+exists.
+A daemon that was running is restarted on the new binary.
+.Fl -check
+says whether a newer release is out and prints what changed, and installs
+nothing.
+.Fl -force
+installs the newest release even when this version is the same or newer,
+which replaces a source build with the released one.
+Needs
+.Xr curl 1 ,
+.Xr tar 1
+and
+.Xr shasum 1
+or
+.Xr sha256sum 1 .
 .It Ic doctor
 What a bug report needs: the version, the socket, what the config says, the
 last line of the daemon log, whether either autosave is running and when it

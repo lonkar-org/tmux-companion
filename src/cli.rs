@@ -195,6 +195,18 @@ pub enum Cmd {
     /// Print what somebody would otherwise have to ask you for
     Doctor,
 
+    /// Install the newest release in place of this one, restart the daemon on
+    /// it, and print the changelog from this version to that one
+    Update {
+        /// Say whether a newer release is out and what changed, and install
+        /// nothing
+        #[arg(long)]
+        check: bool,
+        /// Install the newest release even when this version is as new or newer
+        #[arg(long)]
+        force: bool,
+    },
+
     /// What the tool offers, whether each is on for you, and a way to add what
     /// is missing
     Setup {
@@ -253,6 +265,28 @@ pub enum Cmd {
         /// name to narrow them by. What a name found nowhere opens in a popup
         #[arg(long, value_name = "DIR")]
         pick_in: Option<String>,
+    },
+
+    /// Play or show a video, audio file, picture or PDF: on the machine
+    /// looking at this pane through a mirror session, or here when nothing
+    /// mirrors it
+    Play {
+        /// The file
+        file: std::path::PathBuf,
+        /// The pane this is for, as `#{pane_id}`; `$TMUX_PANE` otherwise
+        #[arg(long)]
+        pane: Option<String>,
+    },
+
+    /// What's playing here from other hosts, one line each; `open` asks a
+    /// host for a file, `stop` ends a stream
+    Media {
+        /// `open` or `stop`, or nothing to list
+        #[command(subcommand)]
+        action: Option<crate::media::cli::MediaAction>,
+        /// List, the same as no action: the lines are the only view
+        #[arg(long)]
+        print: bool,
     },
 
     /// Close a project session by letting every window exit
@@ -1348,9 +1382,12 @@ pub async fn run(command: Cmd) -> anyhow::Result<()> {
         Cmd::Note { text, pane, clear } => crate::note::run(text, pane, clear).await?,
         Cmd::Cheatsheet { print } => run_cheatsheet(print).await?,
         Cmd::Doctor => crate::doctor::run().await?,
+        Cmd::Update { check, force } => crate::update::run(crate::update::Ask { check, force })?,
         Cmd::Hosts { action, print } => crate::hosts::run(action, print).await?,
         Cmd::Host { action } => crate::remote::run(action).await?,
         Cmd::Bridge { methods } => crate::link::bridge::run(methods).await?,
+        Cmd::Play { file, pane } => crate::media::cli::play(&file, pane).await?,
+        Cmd::Media { action, print: _ } => crate::media::cli::run(action).await?,
         // No `Request::build` and no args struct in proto.rs: the checklist
         // reads tmux and the config itself and draws in this terminal. The
         // daemon is asked one raw question, `__setup`, for what only it saw.
@@ -5376,6 +5413,12 @@ async fn open_target(
                     return Err(e.into());
                 }
             }
+        }
+        // A video, a song, a picture or a PDF goes to its player, here or
+        // on the machine looking at this pane through a mirror session:
+        // an editor has nothing to show for one.
+        Target::File { path, .. } if crate::media::kind_of(&path).is_some() => {
+            crate::media::cli::play(&path, pane.map(String::from)).await?;
         }
         Target::File { path, line, column } => {
             let command = crate::open::editor_command(

@@ -144,6 +144,8 @@ pub mod link_capnp {
 #[doc(hidden)]
 pub mod local;
 #[doc(hidden)]
+pub mod media;
+#[doc(hidden)]
 pub mod note;
 #[doc(hidden)]
 pub mod notify;
@@ -197,5 +199,7 @@ pub mod tasks;
 pub mod theme;
 #[doc(hidden)]
 pub mod trace;
+#[doc(hidden)]
+pub mod update;
 #[doc(hidden)]
 pub mod window_names;

@@ -5,6 +5,25 @@ entry per phase of the comrades port.
 
 ## Unreleased
 
+### Added
+
+- `update` installs the newest release in place of this binary, checked
+  against the release's `checksums.txt`, restarts a running daemon on it and
+  prints the changelog from this version to that one. A Homebrew or `cargo
+  install` binary is upgraded by its own tool. `update --check` says what's
+  out and what changed and installs nothing.
+- Media from another host. `play FILE` on a host, or `open` on a video,
+  song, picture or PDF in copy mode there, offers it to the machine looking
+  at that pane through a mirror session. That machine opens it in its own
+  app: QuickTime Player or VLC on macOS, VLC on Linux, and Preview, Loupe or
+  Papers for pictures and PDFs, set by `[media]`. Video and audio play from
+  a gateway on 127.0.0.1 that reads the file over the link a range at a time,
+  so skimming costs a round trip per seek, not the file. `media` lists what's
+  playing, `media open vm:PATH` asks a host for a file while a mirror session
+  to it is open, and `media stop` ends a stream. Both machines need this
+  build. a11y: limited: the players are their own apps, and what a screen
+  reader gets from one is that app's.
+
 ### Fixed
 
 - The playground image is built again. The 0.11.0 build failed its
@@ -54,6 +73,10 @@ Improving sessions usage across hosts, fixes for sessions crashes, open in copy-
   close HOST SESSION` closes its mirror here and leaves it on the host.
 
 ### Changed
+
+- `open` on a video, song, picture or PDF opens it in its player rather than
+  the editor, on this machine when no mirror session shows the pane, the way
+  `play` does.
 
 - A mirror session's bar draws the host's segments the way the host's own
   bar does: in its `[status.right]` order, the agents in its `[agents]

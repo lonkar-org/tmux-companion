@@ -31,7 +31,7 @@ pub const PROTOCOL: u16 = 1;
 /// them, so the local side never asks that host for them (it polls instead
 /// of watching), and `hosts` says the host's bridge lacks them.
 pub const METHODS: &[&str] = &[
-    "hello", "sessions", "segments", "inbox", "dirs", "watch", "ping",
+    "hello", "sessions", "segments", "inbox", "dirs", "watch", "ping", "read", "open",
 ];
 
 /// The remote command the link appends to a host's argv. One argument, a
@@ -266,6 +266,10 @@ pub struct WatchAnswer {
     /// reason.
     #[serde(default)]
     pub themes: Vec<(String, Theme)>,
+    /// Files offered to the machine asked about and not yet too old to
+    /// push; none from a daemon from before media.
+    #[serde(default)]
+    pub offers: Vec<crate::media::Offer>,
 }
 
 /// Untrusted text made safe to keep and print: control characters gone
@@ -1177,7 +1181,10 @@ mod tests {
         assert!(h.serves("sessions"));
         assert!(!h.serves("segments"));
         assert!(!h.serves("dirs"), "nothing the hello didn't list");
-        assert_eq!(h.lacks(), ["segments", "inbox", "dirs", "watch", "ping"]);
+        assert_eq!(
+            h.lacks(),
+            ["segments", "inbox", "dirs", "watch", "ping", "read", "open"]
+        );
         let all = Hello {
             methods: METHODS.iter().map(|m| m.to_string()).collect(),
             ..Hello::default()

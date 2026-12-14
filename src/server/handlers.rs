@@ -337,7 +337,7 @@ async fn link_watch(
         }
     }
     let panes = crate::panes::shared(state, WATCH_TRUST).await;
-    let (generation, sessions, polled_at, inbox, shown) = {
+    let (generation, sessions, polled_at, inbox, shown, offers) = {
         let st = state.lock().await;
         let (sessions, polled_at) = st.sessions_fresh(Duration::MAX).unwrap_or_default();
         (
@@ -346,6 +346,7 @@ async fn link_watch(
             polled_at,
             crate::inbox::ordered(&st.inbox),
             st.grouped_shown.clone(),
+            st.media.offers_for(&args.machine, crate::panes::now_secs()),
         )
     };
     let mut segments = Vec::new();
@@ -375,6 +376,7 @@ async fn link_watch(
         segments,
         windows,
         themes,
+        offers,
     })
     .map_err(|e| anyhow::anyhow!("{e}"))
 }
@@ -693,6 +695,26 @@ pub async fn dispatch(req: Request, state: Arc<Mutex<ServerState>>) -> Response 
         },
         // What a bridge's `watch` waits on: the next change to anything it
         // pushes, and all of it.
+        "media-play" => match req.parse_args::<crate::proto::MediaPlayArgs>() {
+            Ok(args) => crate::media::handlers::play(&args, &state).await,
+            Err(e) => Err(e),
+        },
+        "__media_handle" => match req.parse_args::<crate::proto::MediaHandleArgs>() {
+            Ok(args) => crate::media::handlers::handle(&args, &state).await,
+            Err(e) => Err(e),
+        },
+        "__media_open" => match req.parse_args::<crate::proto::MediaOpenArgs>() {
+            Ok(args) => crate::media::handlers::open_for(&args, &state).await,
+            Err(e) => Err(e),
+        },
+        "media" => match req.parse_args::<crate::proto::MediaArgs>() {
+            Ok(args) => crate::media::handlers::media(&args, &state).await,
+            Err(e) => Err(e),
+        },
+        "media-open" => match req.parse_args::<crate::proto::MediaOpenHostArgs>() {
+            Ok(args) => crate::media::handlers::open_host(&args, &state).await,
+            Err(e) => Err(e),
+        },
         "__link_watch" => match req.parse_args::<crate::proto::LinkWatchArgs>() {
             Ok(args) => link_watch(&args, &state).await,
             Err(e) => Err(e),

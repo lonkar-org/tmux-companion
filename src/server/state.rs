@@ -112,6 +112,9 @@ pub struct ServerState {
     pub watch_gen: tokio::sync::watch::Sender<u64>,
     /// Every host this daemon links to, and what each last said.
     pub links: crate::link::manager::Links,
+    /// Media: handles this machine offered as a host, and streams it plays
+    /// from other hosts. `crate::media`.
+    pub media: crate::media::Media,
     /// Directory sources' answers, by what was asked (`dirs`): the paths,
     /// when they were read, and the watched file's modification time then.
     /// See `dirsource::still_good` for when one is given again.
@@ -237,6 +240,7 @@ impl ServerState {
             grouped_shown: Vec::new(),
             watch_gen: tokio::sync::watch::Sender::new(0),
             links: crate::link::manager::Links::default(),
+            media: crate::media::Media::default(),
             dirs_cache: HashMap::new(),
             bar_note: None,
             unclean: Vec::new(),
