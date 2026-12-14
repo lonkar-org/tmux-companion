@@ -73,6 +73,16 @@ capnp-rpc   = "0.27.0"
 futures     = "0.3.34"
 tokio-util  = { version = "0.7.19", features = ["compat"] }
 
+# The media gateway: the loopback HTTP server a local player reads another
+# host's file from, a range at a time, while the bytes come over the link.
+# HTTP/1.1 is what every player on the list speaks on a cleartext URL;
+# HTTP/2 needs TLS the player trusts, docs/dev/analysis-media-http.md. Pure
+# Rust, so the static musl build keeps working.
+hyper          = { version = "1.6", features = ["server", "http1"] }
+hyper-util     = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+bytes          = "1"
+
 # The Linux desktop's do-not-disturb, for `[quiet] follow_focus`: one
 # session-bus connection holding a few signal subscriptions. Pure Rust, so the
 # static musl build keeps working, MIT; tokio only, no second executor.

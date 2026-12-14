@@ -149,6 +149,60 @@ pub struct LinkWatchArgs {
     pub machine: String,
 }
 
+/// `__media_handle`: a bridge asking its daemon which file a handle names,
+/// for the machine its `watch` named.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MediaHandleArgs {
+    /// The handle, as hex.
+    pub handle: String,
+    /// The machine reading.
+    pub machine: String,
+}
+
+/// `__media_open`: a bridge passing on another machine's `media open`.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MediaOpenArgs {
+    /// The path as the other machine gave it; `~` is this machine's home.
+    pub path: String,
+    /// The machine asking.
+    pub machine: String,
+}
+
+/// `media-play`: offer a file to the machine whose mirror shows this pane.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MediaPlayArgs {
+    /// The file, absolute.
+    pub path: String,
+    /// The pane it was asked from, `%N`.
+    #[serde(default)]
+    pub pane: Option<String>,
+}
+
+/// `media`: what's playing from other hosts, or stop some of it.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MediaArgs {
+    /// Stop the stream with this file name.
+    #[serde(default)]
+    pub stop: Option<String>,
+    /// Stop every stream.
+    #[serde(default)]
+    pub all: bool,
+}
+
+/// `media-open`: ask a host to offer one of its files here.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct MediaOpenHostArgs {
+    /// The host's name.
+    pub host: String,
+    /// The path on it.
+    pub path: String,
+}
+
 /// `chunk`: one action on the chunk clock's sitting.
 #[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]

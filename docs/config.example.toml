@@ -1559,3 +1559,29 @@ sessions_key = "s"
 # # "#rrggbb". Empty takes the next of eight colours in host order, starting at
 # # colour203, so two hosts never share one until there are more than eight.
 # colour = ""
+
+# Files from another host: `play FILE` or `open` on a video, a song, a
+# picture or a PDF in a mirror session offers it to this machine, which plays
+# or shows it in the app below. Video and audio play from a gateway on
+# 127.0.0.1 that reads the file from the host a range at a time, so a seek
+# costs a round trip and not the file. Pictures and PDFs are fetched whole
+# first, since these apps open files rather than URLs. The host names a
+# kind of file and never an app. `media` lists what's playing.
+[media]
+# Video and audio QuickTime Player doesn't take: an app name on macOS, a
+# command on Linux, or a path to a command on either ("/opt/homebrew/bin/mpv").
+# Empty is VLC on macOS and vlc on Linux. image and pdf take the same.
+player = ""
+# macOS: the extensions QuickTime Player plays; every other video or audio
+# goes to `player`. An empty list sends everything to `player`.
+quicktime = ["mp4", "m4v", "mov", "m4a", "mp3", "aac", "wav", "aif", "aiff"]
+# Pictures. Empty is Preview on macOS, and on Linux the first installed of
+# loupe, eog, gwenview and xdg-open.
+image = ""
+# PDFs. Empty is Preview on macOS, and on Linux the first installed of
+# papers, evince, okular and xdg-open.
+pdf = ""
+# The largest picture or PDF fetched whole, in megabytes.
+max_fetch_mb = 256
+# On the host: seconds a file it offered stays readable after its last read.
+handle_ttl_secs = 21600

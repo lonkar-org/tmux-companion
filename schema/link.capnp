@@ -105,6 +105,15 @@ interface SessionSink {
   # session lost its client or went. An older bridge sends no theme.
   segments @2 (session :Text, polledAt :UInt64, segments :List(Segment),
                windows :List(Window), theme :Theme) -> ();
+
+  # A file somebody opened on the host from a grouped session whose
+  # `@tc-mirror` is this machine, for this machine to play or show:
+  # `handle` is the host's 16 random bytes for it, the only name this
+  # machine has for the file, `name` its file name, `kind` one of `video`,
+  # `audio`, `image` or `pdf`. Never a path, an app or a URL: this machine
+  # picks the app from its own config by kind.
+  # docs/dev/design-remote-media.md.
+  offer @3 (handle :Data, name :Text, size :UInt64, kind :Text) -> ();
 }
 
 interface Bridge {
@@ -140,6 +149,18 @@ interface Bridge {
   # Nothing, answered: the local side asks every `ping_secs` while watching,
   # since with nothing polled a link that died quietly would go unnoticed.
   ping @6 () -> ();
+
+  # Up to `len` bytes (1 MiB at most) of an offered file from `offset`, for
+  # this machine's media gateway; fewer at the end of the file. A handle
+  # this bridge's daemon didn't mint for the machine `watch` named is
+  # refused.
+  read @7 (handle :Data, offset :UInt64, len :UInt32) -> (data :Data);
+
+  # Offer the file at `path` to the machine `watch` named, the way the host's
+  # own `play` would, answered here rather than through the sink. The host
+  # checks: refused unless one of that machine's grouped sessions has a
+  # client, and unless `path` is a regular file of a kind it plays.
+  open @8 (path :Text) -> (handle :Data, name :Text, size :UInt64, kind :Text);
 }
 
 # What the local daemon keeps on disk per host, `hosts/<name>.bin` in its

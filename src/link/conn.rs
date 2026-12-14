@@ -28,6 +28,14 @@ use crate::{
     link_capnp::{bridge, session_sink},
 };
 
+/// A failed call in words: the host's own reason when it gave one.
+fn said(name: &str, e: capnp::Error) -> String {
+    match e.extra.strip_prefix("remote exception: ") {
+        Some(reason) => format!("{name}: {}", clean(reason)),
+        None => format!("{name}: {}", clean(&e.extra)),
+    }
+}
+
 /// The last lines a host command wrote to stderr, newest last.
 type Tail = Arc<Mutex<Vec<String>>>;
 
@@ -365,6 +373,62 @@ impl Link {
         req.get().set_sink(sink);
         req.get().set_machine(machine);
         req.send().promise
+    }
+
+    /// Up to `len` bytes of an offered file from `offset`. Runs beside the
+    /// link rather than through it: a failed read is that read's, and the
+    /// link breaking is found by the watch and the pings as always.
+    pub fn read(
+        &self,
+        handle: &[u8],
+        offset: u64,
+        len: u32,
+    ) -> impl std::future::Future<Output = Result<bytes::Bytes, String>> + use<> {
+        let mut req = self.bridge.read_request();
+        req.get().set_handle(handle);
+        req.get().set_offset(offset);
+        req.get().set_len(len.min(crate::media::MAX_READ));
+        let promise = req.send().promise;
+        let name = self.name.clone();
+        async move {
+            let answer = promise.await.map_err(|e| said(&name, e))?;
+            let data = answer
+                .get()
+                .and_then(|r| r.get_data())
+                .map_err(|e| said(&name, e))?;
+            if data.len() > len as usize {
+                return Err(format!("{name} sent more than was asked for"));
+            }
+            Ok(bytes::Bytes::copy_from_slice(data))
+        }
+    }
+
+    /// Ask the host to offer the file at `path` to this machine.
+    pub fn open_file(
+        &self,
+        path: &str,
+    ) -> impl std::future::Future<Output = Result<crate::media::Offer, String>> + use<> {
+        let mut req = self.bridge.open_request();
+        req.get().set_path(path);
+        let promise = req.send().promise;
+        let name = self.name.clone();
+        async move {
+            let answer = promise.await.map_err(|e| said(&name, e))?;
+            let r = answer.get().map_err(|e| said(&name, e))?;
+            let text = |t: capnp::Result<capnp::text::Reader<'_>>| -> Result<String, String> {
+                Ok(clean(&String::from_utf8_lossy(
+                    t.map_err(|e| said(&name, e))?.as_bytes(),
+                )))
+            };
+            Ok(crate::media::Offer {
+                handle: crate::media::hex(r.get_handle().map_err(|e| said(&name, e))?),
+                name: crate::media::clean_name(&text(r.get_name())?),
+                size: r.get_size(),
+                kind: text(r.get_kind())?,
+                machine: super::mirror::machine(),
+                at: crate::panes::now_secs(),
+            })
+        }
     }
 
     /// One ping. Whatever comes back, an answer or the host's refusal, says

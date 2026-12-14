@@ -109,6 +109,53 @@ pub struct Config {
     /// `[[hosts]]` table each, in the order they are listed everywhere.
     #[serde(default)]
     pub hosts: Vec<Host>,
+    /// Which app plays or shows a file from another host, and how long a
+    /// host keeps a handle it offered.
+    #[serde(default)]
+    pub media: Media,
+}
+
+/// `[media]`: the apps that open files offered from another host, or opened
+/// here with `play`. docs/dev/design-remote-media.md.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields, default)]
+pub struct Media {
+    /// Video and audio QuickTime Player doesn't take: an app name on macOS,
+    /// a command on Linux, or a path to a command on either. Empty is VLC on
+    /// macOS and `vlc` on Linux.
+    pub player: String,
+    /// macOS: the extensions QuickTime Player plays; every other video or
+    /// audio goes to `player`. Empty sends everything to `player`.
+    pub quicktime: Vec<String>,
+    /// Pictures: an app name on macOS, a command on Linux. Empty is Preview
+    /// on macOS and the first of loupe, eog, gwenview and xdg-open on Linux.
+    pub image: String,
+    /// PDFs, the same way. Empty is Preview on macOS and the first of
+    /// papers, evince, okular and xdg-open on Linux.
+    pub pdf: String,
+    /// The largest picture or PDF fetched whole, in megabytes.
+    pub max_fetch_mb: u64,
+    /// On the host: seconds a handle it offered stays readable after its
+    /// last read.
+    pub handle_ttl_secs: u64,
+}
+
+impl Default for Media {
+    fn default() -> Self {
+        Self {
+            player: String::new(),
+            quicktime: [
+                "mp4", "m4v", "mov", "m4a", "mp3", "aac", "wav", "aif", "aiff",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect(),
+            image: String::new(),
+            pdf: String::new(),
+            max_fetch_mb: 256,
+            handle_ttl_secs: 6 * 3600,
+        }
+    }
 }
 
 /// One other machine, reached by a command that opens ssh to it.
@@ -1778,6 +1825,7 @@ impl Default for Config {
             toggle: None,
             switcher: Switcher::default(),
             hosts: Vec::new(),
+            media: Media::default(),
         }
     }
 }

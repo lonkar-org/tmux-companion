@@ -90,7 +90,7 @@ pub enum State {
 }
 
 /// A thread's switches: a wake for an ask, and a stop for a host that went.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct Control {
     /// Rung by an ask, which also resets the backoff.
     pub wake: Notify,
@@ -98,6 +98,125 @@ pub struct Control {
     pub stop: AtomicBool,
     /// Bumped each time a connect attempt ends, either way.
     pub attempts: AtomicU64,
+    /// Questions for the link from the daemon's runtime that want an answer
+    /// back: media reads and opens. The thread takes the receiving end.
+    pub asks: tokio::sync::mpsc::UnboundedSender<Ask>,
+    asks_rx: std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedReceiver<Ask>>>,
+}
+
+impl Default for Control {
+    fn default() -> Self {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        Self {
+            wake: Notify::new(),
+            stop: AtomicBool::new(false),
+            attempts: AtomicU64::new(0),
+            asks: tx,
+            asks_rx: std::sync::Mutex::new(Some(rx)),
+        }
+    }
+}
+
+/// A question for a host's link that wants its answer back, sent from the
+/// daemon's runtime to the link's thread.
+#[derive(Debug)]
+pub enum Ask {
+    /// `Bridge.read`.
+    Read {
+        /// The host's handle.
+        handle: Vec<u8>,
+        /// Where to read from.
+        offset: u64,
+        /// How much.
+        len: u32,
+        /// The bytes, or why not.
+        reply: tokio::sync::oneshot::Sender<Result<bytes::Bytes, String>>,
+    },
+    /// `Bridge.open`.
+    Open {
+        /// The path on the host.
+        path: String,
+        /// The offer, or the host's reason.
+        reply: tokio::sync::oneshot::Sender<Result<crate::media::Offer, String>>,
+    },
+}
+
+impl Ask {
+    /// Answer it with `why` instead.
+    fn refuse(self, why: String) {
+        match self {
+            Ask::Read { reply, .. } => {
+                let _ = reply.send(Err(why));
+            }
+            Ask::Open { reply, .. } => {
+                let _ = reply.send(Err(why));
+            }
+        }
+    }
+}
+
+/// How long a media ask waits for the link: long enough for a link that
+/// was idle to connect and say hello.
+const ASK_WAIT: Duration = Duration::from_secs(30);
+
+/// Send `ask` to `host`'s link, keeping the link wanted and waking it.
+async fn ask_link<T>(
+    state: &Arc<Mutex<ServerState>>,
+    host: &str,
+    ask: Ask,
+    answer: tokio::sync::oneshot::Receiver<Result<T, String>>,
+) -> Result<T, String> {
+    let control = {
+        let mut st = state.lock().await;
+        let h = st
+            .links
+            .get_mut(host)
+            .ok_or_else(|| format!("no host called {host}"))?;
+        h.wanted_at = Some(Instant::now());
+        Arc::clone(&h.control)
+    };
+    control
+        .asks
+        .send(ask)
+        .map_err(|_| format!("the link to {host} isn't running"))?;
+    control.wake.notify_one();
+    match tokio::time::timeout(ASK_WAIT, answer).await {
+        Ok(Ok(r)) => r,
+        Ok(Err(_)) => Err(format!("the link to {host} went")),
+        Err(_) => Err(format!("{host} didn't answer in {}s", ASK_WAIT.as_secs())),
+    }
+}
+
+/// `len` bytes of an offered file on `host` from `offset`, over its link.
+pub async fn media_read(
+    state: &Arc<Mutex<ServerState>>,
+    host: &str,
+    handle: &[u8],
+    offset: u64,
+    len: u32,
+) -> Result<bytes::Bytes, String> {
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    let ask = Ask::Read {
+        handle: handle.to_vec(),
+        offset,
+        len,
+        reply,
+    };
+    ask_link(state, host, ask, answer).await
+}
+
+/// Ask `host` to offer the file at `path` to this machine.
+pub async fn media_open(
+    state: &Arc<Mutex<ServerState>>,
+    host: &str,
+    path: &str,
+) -> Result<crate::media::Offer, String> {
+    let (reply, answer) = tokio::sync::oneshot::channel();
+    let ask = Ask::Open {
+        path: path.to_string(),
+        reply,
+    };
+    ask_link(state, host, ask, answer).await
 }
 
 /// One host as the daemon holds it.
@@ -769,6 +888,7 @@ fn all_hosts(config: &[Host], server: Vec<Host>) -> Vec<(Host, Kept)> {
 /// answer, and the tmux server's join them a moment later, since asking tmux
 /// is a process the first answer shouldn't wait on.
 pub async fn start(state: &Arc<Mutex<ServerState>>) {
+    crate::media::gateway::remember_runtime();
     let config_hosts = state.lock().await.config.hosts.clone();
     load(state, &config_hosts, Vec::new()).await;
     let state = Arc::clone(state);
@@ -904,6 +1024,16 @@ async fn back_off(control: &Control, backoff: Duration) -> Duration {
 
 async fn host_loop(name: String, state: Arc<Mutex<ServerState>>, control: Arc<Control>) {
     let stopped = || control.stop.load(Ordering::Relaxed);
+    let mut asks = match control
+        .asks_rx
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take()
+    {
+        Some(rx) => rx,
+        // A second thread for the same switches; the first has them.
+        None => return,
+    };
     let mut backoff = RETRY_FIRST;
     loop {
         // Until something needs the link.
@@ -946,6 +1076,10 @@ async fn host_loop(name: String, state: Arc<Mutex<ServerState>>, control: Arc<Co
         let (mut link, hello) = match opened {
             Ok(v) => v,
             Err(reason) => {
+                // Nobody waits out a backoff for a frame of video.
+                while let Ok(ask) = asks.try_recv() {
+                    ask.refuse(reason.clone());
+                }
                 let retry_at = crate::panes::now_secs() + backoff.as_secs();
                 set_state(&state, &name, State::Down { reason, retry_at }).await;
                 backoff = back_off(&control, backoff).await;
@@ -961,9 +1095,9 @@ async fn host_loop(name: String, state: Arc<Mutex<ServerState>>, control: Arc<Co
             .hello(&name, hello, crate::panes::now_secs(), took);
 
         let up = if watch {
-            watching(&name, &host, &mut link, &state, &control).await
+            watching(&name, &host, &mut link, &state, &control, &mut asks).await
         } else {
-            polling(&name, &host, &mut link, &state, &control).await
+            polling(&name, &host, &mut link, &state, &control, &mut asks).await
         };
         match up {
             Up::Stopped => {
@@ -1087,6 +1221,53 @@ impl crate::link_capnp::session_sink::Server for Sink {
         );
         Ok(())
     }
+
+    async fn offer(
+        self: std::rc::Rc<Self>,
+        params: crate::link_capnp::session_sink::OfferParams,
+        _: crate::link_capnp::session_sink::OfferResults,
+    ) -> Result<(), capnp::Error> {
+        let p = params.get()?;
+        let offer = crate::media::Offer {
+            handle: crate::media::hex(p.get_handle()?),
+            name: crate::media::clean_name(&String::from_utf8_lossy(p.get_name()?.as_bytes())),
+            size: p.get_size(),
+            kind: super::clean(&String::from_utf8_lossy(p.get_kind()?.as_bytes())),
+            machine: super::mirror::machine(),
+            at: crate::panes::now_secs(),
+        };
+        // Checked and acted on off this thread: the link carries the reads.
+        crate::media::gateway::offered_from_watch(
+            Arc::clone(&self.state),
+            self.name.clone(),
+            offer,
+        );
+        Ok(())
+    }
+}
+
+/// Send one ask over the link on this thread's `LocalSet`, its answer going
+/// back on its own channel; the link keeps running meanwhile.
+fn serve_ask(link: &super::conn::Link, ask: Ask) {
+    match ask {
+        Ask::Read {
+            handle,
+            offset,
+            len,
+            reply,
+        } => {
+            let read = link.read(&handle, offset, len);
+            tokio::task::spawn_local(async move {
+                let _ = reply.send(read.await);
+            });
+        }
+        Ask::Open { path, reply } => {
+            let open = link.open_file(&path);
+            tokio::task::spawn_local(async move {
+                let _ = reply.send(open.await);
+            });
+        }
+    }
 }
 
 /// Whether a ping tick finds the link dead: `answered` of `sent` pings
@@ -1107,6 +1288,7 @@ async fn watching(
     link: &mut super::conn::Link,
     state: &Arc<Mutex<ServerState>>,
     control: &Control,
+    asks: &mut tokio::sync::mpsc::UnboundedReceiver<Ask>,
 ) -> Up {
     let sink: crate::link_capnp::session_sink::Client = capnp_rpc::new_client(Sink {
         name: name.to_string(),
@@ -1115,6 +1297,7 @@ async fn watching(
     let mut watch = link.watch(sink, &super::mirror::machine());
     state.lock().await.links.set_watching(name, true);
     let dirs_served = link_serves(state, name, "dirs").await;
+    let media_served = link_serves(state, name, "read").await;
     let every = Duration::from_secs(host.ping_secs.max(1));
     let answered = std::rc::Rc::new(std::cell::Cell::new(0u64));
     let mut sent = 0u64;
@@ -1152,6 +1335,13 @@ async fn watching(
                     }
                 });
             }
+            Some(ask) = asks.recv() => {
+                if media_served {
+                    serve_ask(link, ask);
+                } else {
+                    ask.refuse(too_old(name));
+                }
+            }
             _ = control.wake.notified() => {}
             _ = tokio::time::sleep(recheck) => {}
             _ = tokio::time::sleep_until(next_ping) => {
@@ -1186,6 +1376,7 @@ async fn polling(
     link: &mut super::conn::Link,
     state: &Arc<Mutex<ServerState>>,
     control: &Control,
+    asks: &mut tokio::sync::mpsc::UnboundedReceiver<Ask>,
 ) -> Up {
     let (polls, inbox_served, dirs_served, segments_served) = (
         link_serves(state, name, "sessions").await,
@@ -1262,10 +1453,16 @@ async fn polling(
             SEGMENT_TICK
         };
         tokio::select! {
+            Some(ask) = asks.recv() => ask.refuse(too_old(name)),
             _ = control.wake.notified() => {}
             _ = tokio::time::sleep(wait) => {}
         }
     }
+}
+
+/// The reason a host without media gives.
+fn too_old(name: &str) -> String {
+    format!("{name} runs a tmux-companion without media: update it there")
 }
 
 #[cfg(test)]

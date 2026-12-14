@@ -197,3 +197,7 @@ pid.
   two seconds. `docs/dev/design-quiet-focus.md` is the spec; nothing to port.
   On Linux it follows the desktop's Do Not Disturb over the session bus
   (`src/dnd.rs`); nothing to port.
+- [x] `play FILE`, `media`, `media open HOST:PATH`, `media stop`: a file on a
+  host plays or shows on the machine looking at it through a mirror session,
+  from a loopback HTTP/1.1 gateway that reads it over the link.
+  `docs/dev/design-remote-media.md` is the spec; nothing to port.

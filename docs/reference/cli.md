@@ -237,6 +237,10 @@ already knows; while a host's link is up its waiting agents are in `inbox` and
 | `host kill HOST SESSION` | Kill SESSION on HOST through the host command, with every session in its group there, the `api~mac` sessions mirrors attach through among them, and close its mirror session here. One line: `killed api on vm`, `api was already gone from vm` or `could not kill api on vm: <reason>`. ctrl-x on a host's row in `switch sessions` offers it |
 | `host rename HOST SESSION NEW` | Rename SESSION on HOST through the host command, plain tmux; the host's daemon moves the grouped sessions and a mirror here follows. One line, `api on vm is now web`, or why not |
 | `host close HOST SESSION` | Close the mirror session of SESSION on HOST here, leaving the session on the host. One line, `closed api@vm here; api stays on vm`, or exit 1 when it isn't open |
+| `play FILE [--pane ID]` | On a host: offer a video, audio file, picture or PDF to the machine whose mirror session shows this pane, or open it here when none does. Prints `offered rec.mkv to mac` or what it opened. `open` in copy mode does the same for a media file. `docs/dev/design-remote-media.md` |
+| `media [--print]` | What's playing here from other hosts, one line each, `rec.mkv, 1.2 GB, from vm, playing in VLC, last read 2m ago`, then the last offers not opened and why. The lines are the only view |
+| `media open HOST:PATH` | Ask HOST for a file and open it here, while a mirror session to HOST is open; `~` is the host's home |
+| `media stop NAME` / `media stop --all` | Forget a stream, or every one, so its gateway URL answers nothing |
 | `bridge` | Serve the link on stdin and stdout from this machine's daemon, starting it when none runs. What a host command runs on the host, not something to type |
 
 ## The rest

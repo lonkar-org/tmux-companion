@@ -12,6 +12,8 @@
 //! to stderr, which ssh carries back to the local side as the reason.
 
 use std::rc::Rc;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use capnp_rpc::{RpcSystem, rpc_twoparty_capnp, twoparty};
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
@@ -30,6 +32,42 @@ use crate::{
 struct Bridge {
     served: Vec<String>,
     daemon_was_up: bool,
+    /// The machine `watch` named: the only one a handle is read for.
+    machine: std::cell::RefCell<String>,
+    /// Files opened for reads, by handle, with when the daemon last heard
+    /// the handle was used.
+    files: std::cell::RefCell<std::collections::HashMap<Vec<u8>, Opened>>,
+    /// Unix seconds this bridge started: an offer from before it is never
+    /// pushed, so a link coming back doesn't replay one.
+    started: u64,
+}
+
+/// A file a bridge opened for reads, with when its daemon last heard the
+/// handle was used.
+type Opened = (Arc<std::fs::File>, Instant);
+
+/// How many files a bridge keeps open for reads.
+const OPEN_FILES: usize = 16;
+
+/// How often a bridge reading a handle tells its daemon the handle is in
+/// use, so it doesn't run out mid-film.
+const KEEP_USED: Duration = Duration::from_secs(60);
+
+/// Read `len` bytes at `offset`, or up to the end of the file.
+fn read_full(file: &std::fs::File, offset: u64, len: usize) -> std::io::Result<Vec<u8>> {
+    use std::os::unix::fs::FileExt;
+    let mut buf = vec![0u8; len];
+    let mut got = 0;
+    while got < len {
+        match file.read_at(&mut buf[got..], offset + got as u64) {
+            Ok(0) => break,
+            Ok(n) => got += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    buf.truncate(got);
+    Ok(buf)
 }
 
 impl Bridge {
@@ -182,6 +220,7 @@ impl bridge::Server for Bridge {
         let p = params.get()?;
         let sink = p.get_sink()?;
         let machine = super::clean(&String::from_utf8_lossy(p.get_machine()?.as_bytes()));
+        *self.machine.borrow_mut() = machine.clone();
         let mut pushed = Pushed::default();
         let mut since = None;
         // Until the other side goes: then a call on the sink fails, and the
@@ -198,7 +237,7 @@ impl bridge::Server for Bridge {
                 .await?,
             )?;
             since = Some(answer.generation);
-            push(&sink, &mut pushed, answer).await?;
+            push(&sink, &mut pushed, answer, self.started).await?;
         }
     }
 
@@ -209,6 +248,107 @@ impl bridge::Server for Bridge {
     ) -> Result<(), capnp::Error> {
         self.gate("ping")
     }
+
+    async fn read(
+        self: Rc<Self>,
+        params: bridge::ReadParams,
+        mut results: bridge::ReadResults,
+    ) -> Result<(), capnp::Error> {
+        self.gate("read")?;
+        let p = params.get()?;
+        let handle = p.get_handle()?.to_vec();
+        let offset = p.get_offset();
+        let len = p.get_len().min(crate::media::MAX_READ) as usize;
+        let machine = self.machine.borrow().clone();
+        if machine.is_empty() {
+            return Err(capnp::Error::failed(
+                "a read comes after watch names the machine".to_string(),
+            ));
+        }
+        let kept = self.files.borrow().get(&handle).cloned();
+        let fresh = kept
+            .as_ref()
+            .and_then(|(file, at)| (at.elapsed() < KEEP_USED).then(|| Arc::clone(file)));
+        let file = match fresh {
+            Some(file) => file,
+            None => {
+                // The daemon decides, and marks the handle used.
+                let args = crate::proto::MediaHandleArgs {
+                    handle: crate::media::hex(&handle),
+                    machine,
+                };
+                let found: crate::media::HandleAnswer =
+                    json(&ask(Request::build("__media_handle", &args)).await?)?;
+                // A file already open stays the one read: the handle
+                // named it when it was opened.
+                let file = match kept {
+                    Some((file, _)) => file,
+                    None => Arc::new(open_checked(&found)?),
+                };
+                let mut files = self.files.borrow_mut();
+                if files.len() >= OPEN_FILES {
+                    files.clear();
+                }
+                files.insert(handle, (Arc::clone(&file), Instant::now()));
+                file
+            }
+        };
+        let data = tokio::task::spawn_blocking(move || read_full(&file, offset, len))
+            .await
+            .map_err(|e| capnp::Error::failed(format!("the read stopped: {e}")))?
+            .map_err(|e| capnp::Error::failed(format!("cannot read the file: {e}")))?;
+        results.get().set_data(&data);
+        Ok(())
+    }
+
+    async fn open(
+        self: Rc<Self>,
+        params: bridge::OpenParams,
+        mut results: bridge::OpenResults,
+    ) -> Result<(), capnp::Error> {
+        self.gate("open")?;
+        let path = super::clean(&String::from_utf8_lossy(
+            params.get()?.get_path()?.as_bytes(),
+        ));
+        let machine = self.machine.borrow().clone();
+        if machine.is_empty() {
+            return Err(capnp::Error::failed(
+                "open comes after watch names the machine".to_string(),
+            ));
+        }
+        let offer: crate::media::Offer = json(
+            &ask(Request::build(
+                "__media_open",
+                &crate::proto::MediaOpenArgs { path, machine },
+            ))
+            .await?,
+        )?;
+        let handle = crate::media::unhex(&offer.handle)
+            .ok_or_else(|| capnp::Error::failed("the daemon's handle isn't hex".to_string()))?;
+        let mut r = results.get();
+        r.set_handle(&handle);
+        r.set_name(&offer.name);
+        r.set_size(offer.size);
+        r.set_kind(&offer.kind);
+        Ok(())
+    }
+}
+
+/// Open the file a handle names, refusing it when the path now names
+/// another file than the one offered.
+fn open_checked(found: &crate::media::HandleAnswer) -> Result<std::fs::File, capnp::Error> {
+    use std::os::unix::fs::MetadataExt;
+    let file = std::fs::File::open(&found.path)
+        .map_err(|e| capnp::Error::failed(format!("cannot open the file: {e}")))?;
+    let meta = file
+        .metadata()
+        .map_err(|e| capnp::Error::failed(format!("cannot read the file: {e}")))?;
+    if !meta.is_file() || meta.dev() != found.dev || meta.ino() != found.ino {
+        return Err(capnp::Error::failed(
+            "the file changed since it was offered".to_string(),
+        ));
+    }
+    Ok(file)
 }
 
 /// What a `watch` last sent, so the next answer sends only what changed.
@@ -217,6 +357,10 @@ struct Pushed {
     sessions: Option<Vec<Session>>,
     inbox: Option<Vec<crate::inbox::Entry>>,
     segments: std::collections::HashMap<String, (Vec<Segment>, Vec<Window>, super::Theme)>,
+    offers: std::collections::HashSet<String>,
+    /// The other side answered an offer `unimplemented`: it's from before
+    /// media, and gets none.
+    no_offers: bool,
 }
 
 /// Whether two inbox lists differ in anything the other side keeps.
@@ -252,7 +396,27 @@ async fn push(
     sink: &session_sink::Client,
     pushed: &mut Pushed,
     answer: WatchAnswer,
+    started: u64,
 ) -> Result<(), capnp::Error> {
+    for offer in &answer.offers {
+        if pushed.no_offers || offer.at < started || pushed.offers.contains(&offer.handle) {
+            continue;
+        }
+        let Some(handle) = crate::media::unhex(&offer.handle) else {
+            continue;
+        };
+        let mut req = sink.offer_request();
+        req.get().set_handle(&handle);
+        req.get().set_name(&offer.name);
+        req.get().set_size(offer.size);
+        req.get().set_kind(&offer.kind);
+        match req.send().promise.await {
+            Ok(_) => {}
+            Err(e) if e.kind == capnp::ErrorKind::Unimplemented => pushed.no_offers = true,
+            Err(e) => return Err(e),
+        }
+        pushed.offers.insert(offer.handle.clone());
+    }
     let mut sessions = answer.sessions.sessions;
     sessions.truncate(super::MAX_SESSIONS);
     if pushed
@@ -404,6 +568,9 @@ pub async fn run(methods: Option<String>) -> anyhow::Result<()> {
     let bridge = Bridge {
         served: served(methods.as_deref()),
         daemon_was_up: std::os::unix::net::UnixStream::connect(crate::client::sock_path()).is_ok(),
+        machine: std::cell::RefCell::new(String::new()),
+        files: std::cell::RefCell::new(std::collections::HashMap::new()),
+        started: crate::panes::now_secs(),
     };
     let local = tokio::task::LocalSet::new();
     let result = local

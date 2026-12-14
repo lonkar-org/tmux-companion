@@ -144,6 +144,8 @@ pub mod link_capnp {
 #[doc(hidden)]
 pub mod local;
 #[doc(hidden)]
+pub mod media;
+#[doc(hidden)]
 pub mod note;
 #[doc(hidden)]
 pub mod notify;

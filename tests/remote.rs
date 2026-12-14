@@ -2645,3 +2645,155 @@ fn a_handover_gives_the_terminal_to_the_host_and_a_detach_comes_back() {
     );
     assert!(b_clients().is_empty(), "{}", b_clients());
 }
+
+/// Media across the link, the whole path. `play` in B's pane of a mirror
+/// session offers the file to A, A's daemon starts its player on a gateway
+/// URL, and the player's range reads come from B a chunk at a time: the
+/// first ten bytes, then the whole file, byte for byte, with a foreign
+/// `Host` refused. `media` on A lists it in words, and `media open
+/// b:~/pic.png` asks B for a picture, fetched whole and handed over as a file.
+/// The player is a script, so nothing opens on the machine running this.
+#[test]
+fn a_file_played_on_a_host_plays_here_from_the_gateway() {
+    let Some(p) = Pair::start("media") else {
+        return;
+    };
+    if Command::new("curl").arg("--version").output().is_err() {
+        skipping("media", "no curl to play the part of a player");
+        return;
+    }
+    // Over three reads' worth, and not a whole number of them.
+    let clip: Vec<u8> = (0..1_700_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(p.b.root.join("home/clip.mp4"), &clip).expect("clip");
+    let pic: Vec<u8> = (0..70_000u32).map(|i| (i % 13) as u8).collect();
+    std::fs::write(p.b.root.join("home/pic.png"), &pic).expect("picture");
+
+    let seen = p.dir.join("seen");
+    std::fs::create_dir_all(&seen).expect("seen dir");
+    let player = p.dir.join("fakeplayer");
+    let s = seen.display();
+    write_executable(
+        &player,
+        &format!(
+            "#!/bin/sh\ncase \"$1\" in\n  http*)\n    printf '%s' \"$1\" > '{s}/url'\n    curl -sf -r 0-9 \"$1\" > '{s}/head'\n    curl -sf \"$1\" > '{s}/whole.part' && mv '{s}/whole.part' '{s}/whole'\n    curl -s -o /dev/null -w '%{{http_code}}' -H 'Host: evil.example' \"$1\" > '{s}/evil.part' && mv '{s}/evil.part' '{s}/evil'\n    ;;\n  *) cp \"$1\" '{s}/fetched.part' && mv '{s}/fetched.part' '{s}/fetched' ;;\nesac\n"
+        ),
+    );
+    let player_s = player.display().to_string();
+    // Until both sides see the mirror, `play` on B opens the file on B, and
+    // B here is this machine: its players do nothing, or the test would
+    // put a real app's "could not be opened" in front of whoever runs it.
+    std::fs::write(
+        p.b.config(),
+        "[media]\nplayer = \"/usr/bin/true\"\nquicktime = []\nimage = \"/usr/bin/true\"\npdf = \"/usr/bin/true\"\n",
+    )
+    .expect("B's config");
+    p.b.must(&p.bin, &["new-session", "-d", "-s", "api"]);
+    p.a_config(
+        &p.fake_ssh(),
+        &format!(
+            "poll_secs = 1\n[project]\ndirs_source = \"none\"\n[switcher]\nannounce = false\n[media]\nplayer = {}\nquicktime = []\nimage = {}",
+            toml_string(&player_s),
+            toml_string(&player_s)
+        ),
+    );
+    p.a.must(&p.bin, &["new-session", "-d", "-s", "here"]);
+    let mut here = p.a_client("here");
+    let (out, err, ok) = p.a(&["hosts", "connect", "b"]);
+    assert!(ok, "{out}{err}");
+    p.hosts_until(15, |o| o.contains("api@b"));
+
+    // Nothing mirrors B's pane yet: `media open` is refused by B.
+    let (out, err, _) = p.a(&["media", "open", "b:~/pic.png"]);
+    assert!(
+        format!("{out}{err}").contains("has a session from this machine open"),
+        "{out}{err}"
+    );
+
+    let (out, err, ok) = p.a(&["sessions", "start", "api@b", "--detach"]);
+    assert!(ok, "{out}{err}");
+    wait_until(
+        15,
+        || grouped_on_b(&p, "api").is_some(),
+        || {
+            format!(
+                "no grouped session on B: {:?}",
+                p.b.tmux(&p.bin, &["list-sessions"]).0
+            )
+        },
+    );
+    let (grouped, machine) = grouped_on_b(&p, "api").expect("grouped");
+    let mut looking = p.a_client("api@b");
+    let pane = p.b.must(
+        &p.bin,
+        &[
+            "display-message",
+            "-p",
+            "-t",
+            &format!("={grouped}:"),
+            "#{pane_id}",
+        ],
+    );
+
+    // A sees its client in the mirror and B its client in the group within a
+    // few of their loops' ticks; until then `play` opens on B, with B's
+    // do-nothing players, so ask until it's offered.
+    let clip_path = p.b.root.join("home/clip.mp4").display().to_string();
+    let said = std::cell::RefCell::new(String::new());
+    wait_until(
+        20,
+        || {
+            let (out, err, _) = p.b(&["play", &clip_path, "--pane", &pane]);
+            *said.borrow_mut() = format!("{out}{err}");
+            said.borrow().contains("offered")
+        },
+        || format!("never offered: {}", said.borrow()),
+    );
+    let said = said.into_inner();
+    assert_eq!(said.trim(), format!("offered clip.mp4 to {machine}"));
+
+    wait_until(
+        30,
+        || seen.join("whole").exists() && seen.join("evil").exists(),
+        || {
+            format!(
+                "the player never read it all; media on A: {}",
+                p.a(&["media"]).0
+            )
+        },
+    );
+    let url = std::fs::read_to_string(seen.join("url")).expect("url");
+    assert!(url.starts_with("http://127.0.0.1:"), "{url}");
+    assert!(url.ends_with("/clip.mp4"), "{url}");
+    assert_eq!(std::fs::read(seen.join("head")).expect("head"), clip[..10]);
+    let whole = std::fs::read(seen.join("whole")).expect("whole");
+    assert_eq!(whole.len(), clip.len());
+    assert!(whole == clip, "the bytes differ");
+    assert_eq!(
+        std::fs::read_to_string(seen.join("evil")).expect("evil"),
+        "403"
+    );
+
+    let (out, _, _) = p.a(&["media"]);
+    assert!(
+        out.lines()
+            .any(|l| l.starts_with("clip.mp4, 1.7 MB, from b, playing in fakeplayer, last read ")),
+        "{out}"
+    );
+
+    // Asked for from A, while the mirror is open: fetched whole, then shown.
+    let (out, err, ok) = p.a(&["media", "open", "b:~/pic.png"]);
+    assert!(ok, "{out}{err}");
+    assert_eq!(out.trim(), "showing pic.png from b in fakeplayer");
+    wait_for(10, "the picture handed to the viewer", || {
+        seen.join("fetched").exists()
+    });
+    assert!(std::fs::read(seen.join("fetched")).expect("fetched") == pic);
+
+    let (out, _, ok) = p.a(&["media", "stop", "--all"]);
+    assert!(ok);
+    assert_eq!(out.trim(), "stopped 2 streams");
+    let _ = looking.kill();
+    let _ = looking.wait();
+    let _ = here.kill();
+    let _ = here.wait();
+}
