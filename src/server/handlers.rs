@@ -337,7 +337,7 @@ async fn link_watch(
         }
     }
     let panes = crate::panes::shared(state, WATCH_TRUST).await;
-    let (generation, sessions, polled_at, inbox, shown, offers) = {
+    let (generation, sessions, polled_at, inbox, working, shown, offers) = {
         let st = state.lock().await;
         let (sessions, polled_at) = st.sessions_fresh(Duration::MAX).unwrap_or_default();
         (
@@ -345,6 +345,7 @@ async fn link_watch(
             sessions,
             polled_at,
             crate::inbox::ordered(&st.inbox),
+            st.working.clone(),
             st.grouped_shown.clone(),
             st.media.offers_for(&args.machine, crate::panes::now_secs()),
         )
@@ -373,6 +374,7 @@ async fn link_watch(
             sessions,
         },
         inbox,
+        working,
         segments,
         windows,
         themes,
@@ -565,6 +567,11 @@ pub async fn dispatch(req: Request, state: Arc<Mutex<ServerState>>) -> Response 
                 rows
             };
             serde_json::to_string(&rows).map_err(|e| anyhow::anyhow!("{e}"))
+        }
+        // This machine's agents that haven't stopped, for the brief and for
+        // the bridge; null while nothing keeps the list.
+        "__working" => {
+            serde_json::to_string(&state.lock().await.working).map_err(|e| anyhow::anyhow!("{e}"))
         }
         // An agent saying what it is doing, from one of its hooks. Stored
         // with the time, and the count's cache dropped so the bar shows it

@@ -85,6 +85,7 @@ struct Entry {
   since @4 :UInt64;       # unix seconds
   state @5 :Text;         # `asked`, `done` or `waiting`
   question @6 :Text;
+  recap @7 :Text;         # what it wrote once idle, when that is the newest
 }
 
 # What the local side hands the bridge with `watch`: the one object the host
@@ -96,9 +97,9 @@ interface SessionSink {
   # The host's sessions, as `sessions` answers them, when the list changed.
   sessions @0 (polledAt :UInt64, sessions :List(Session)) -> ();
 
-  # The agents waiting on the host, as `inbox` answers them, when they
-  # changed.
-  inbox @1 (entries :List(Entry)) -> ();
+  # The agents waiting on the host and the ones working, as `inbox` answers
+  # them, when they changed.
+  inbox @1 (entries :List(Entry), working :List(Entry)) -> ();
 
   # The segments of one grouped session the local side's mirror has a client
   # in, as `segments` answers them, when they changed; an empty list when the
@@ -133,8 +134,12 @@ interface Bridge {
            -> (polledAt :UInt64, segments :List(Segment), windows :List(Window),
                theme :Theme);
 
-  # The agents waiting on the host, longest wait first.
-  inbox @3 () -> (entries :List(Entry));
+  # The agents waiting on the host, longest wait first, and the ones that
+  # aren't: their state is `busy` or `reading`, and `since` is when that
+  # began. They have a list of their own because an older local side takes
+  # everything in `entries` for waiting. A bridge from before them leaves it
+  # unset, which isn't the same as empty.
+  inbox @3 () -> (entries :List(Entry), working :List(Entry));
 
   # Phase 3: the host's own configured directory source.
   dirs @4 () -> (paths :List(Text));

@@ -3590,7 +3590,7 @@ fn an_agent_that_reports_is_believed_over_its_silence() {
     assert!(out.contains("\tsleep\tasked "), "{out:?}");
     let (out, _, _) = t.run(&["brief", "--print"]);
     assert!(
-        out.starts_with("Waiting on you (1)") && out.contains("asked"),
+        out.starts_with("Total agents (1), asking/waiting (1), done (0)") && out.contains("asked"),
         "{out:?}"
     );
 
@@ -3646,15 +3646,205 @@ fn the_brief_says_what_is_waiting_and_counts_the_server() {
     assert!(ok, "brief --print failed:\n{err}");
     assert!(out.starts_with("Nothing is waiting on you."), "{out:?}");
     assert!(out.contains("Health: ok"), "{out:?}");
-    assert!(
-        out.contains("1 session, 0 agents (0 busy, 0 waiting)"),
-        "{out:?}"
-    );
+    assert!(out.contains("\n1 session, "), "{out:?}");
     // The hook form on a quiet server does nothing and says nothing.
     let (out, err, ok) = t.run(&["brief", "--hook"]);
     assert!(
         ok && out.trim().is_empty() && err.trim().is_empty(),
         "{out:?} {err:?}"
+    );
+}
+
+/// An agent writes its recap after it has stopped. The brief shows it, dated
+/// by the stop and not by the recap, for an agent with hooks and for one that
+/// only went quiet.
+#[test]
+fn a_recap_written_after_the_stop_is_what_the_brief_says_and_moves_nothing() {
+    let Some(t) = Tmux::start("recap") else {
+        return;
+    };
+    std::fs::write(
+        t.sandbox.join("config/tmux-companion/config.toml"),
+        "[agents]\nprograms = [\"sleep\"]\nwaiting_secs = 1\ninterval_secs = 1\n",
+    )
+    .unwrap();
+    for name in ["hooked", "silent"] {
+        t.must(&[
+            "new-session",
+            "-d",
+            "-s",
+            name,
+            "printf 'Want me to push it?\\n'; exec sleep 300",
+        ]);
+    }
+    let of = |name: &str, what: &str| {
+        t.must(&["display-message", "-p", "-t", &format!("={name}:"), what])
+    };
+    let id = of("hooked", "#{pane_id}");
+    let row = |name: &str| {
+        let (out, _, _) = t.run(&["inbox", "--print"]);
+        out.lines()
+            .find(|l| l.starts_with(name))
+            .unwrap_or_default()
+            .to_string()
+    };
+    let _ = t.run(&["doctor"]);
+    let (_, _, ok) = t.run(&["agent", "done", "--pane", &id]);
+    assert!(ok);
+    assert!(
+        t.until(15, |_| {
+            row("hooked").contains("\tdone ") && row("silent").contains("\twaiting ")
+        }),
+        "the agents never stopped: {:?} {:?}",
+        row("hooked"),
+        row("silent")
+    );
+    let since = |name: &str| {
+        let (out, _, _) = t.run(&["brief", "--print", "--filter", &format!("s:{name}")]);
+        out
+    };
+    assert!(since("silent").contains("Want me to push it?"));
+    // Long enough that an age counted from the recap would be a smaller one.
+    std::thread::sleep(Duration::from_secs(4));
+    for name in ["hooked", "silent"] {
+        std::fs::write(
+            of(name, "#{pane_tty}"),
+            "\r\n\u{203b} recap: The branch is ready. Next,\r\n  say whether to push it. (turn off recaps in /config)\r\n",
+        )
+        .expect("the pane's terminal takes a line");
+    }
+    for name in ["hooked", "silent"] {
+        assert!(
+            t.until(15, |_| since(name).contains(
+                "The branch is ready. Next, say whether to push it.\n"
+            )),
+            "{name}'s recap never showed:\n{}",
+            since(name)
+        );
+        // The question stays the question.
+        assert!(
+            row(name).contains("\tWant me to push it?\t"),
+            "{}",
+            row(name)
+        );
+        let age: u64 = row(name)
+            .split('\t')
+            .nth(2)
+            .and_then(|s| s.split(' ').nth(1)?.trim_end_matches('s').parse().ok())
+            .unwrap_or_else(|| panic!("no age in {:?}", row(name)));
+        assert!(age >= 4, "{name} was dated by its recap: {age}s");
+    }
+}
+
+/// With the inbox off an agent is still on the list, and still no reason to
+/// open a popup on attach.
+#[test]
+fn an_agent_nobody_captures_is_listed_and_is_not_news() {
+    let Some(t) = Tmux::start("noinbox") else {
+        return;
+    };
+    std::fs::write(
+        t.sandbox.join("config/tmux-companion/config.toml"),
+        "[agents]\nprograms = [\"sleep\"]\nwaiting_secs = 1\ninbox = false\n",
+    )
+    .unwrap();
+    t.must(&["new-session", "-d", "-s", "alpha", "exec sleep 300"]);
+    assert!(
+        t.until(15, |t| {
+            let (out, _, _) = t.run(&["brief", "--print"]);
+            out.starts_with("Total agents (1), asking/waiting (1), done (0)\n")
+        }),
+        "{}",
+        t.run(&["brief", "--print"]).0
+    );
+    let (out, err, ok) = t.run(&["brief", "--hook"]);
+    assert!(
+        ok && out.trim().is_empty() && err.trim().is_empty(),
+        "{out:?} {err:?}"
+    );
+}
+
+/// The brief's own screen, driven by its keys: eight agents are two pages,
+/// the numbers run on, a filter starts them again, and a number on the second
+/// page goes to the agent it names.
+#[test]
+fn the_brief_pages_filters_and_goes_to_the_number_on_the_page() {
+    let Some(t) = Tmux::start("briefpage") else {
+        return;
+    };
+    std::fs::write(
+        t.sandbox.join("config/tmux-companion/config.toml"),
+        "[agents]\nprograms = [\"sleep\"]\nwaiting_secs = 1\ninterval_secs = 1\n",
+    )
+    .unwrap();
+    let dir = repo_with_changes(&t.sandbox);
+    t.session("here", &dir);
+    t.session("alpha", &dir);
+    for _ in 0..6 {
+        t.must(&["new-window", "-d", "-t", "=alpha:", "sleep 300"]);
+    }
+    t.must(&["new-session", "-d", "-s", "beta", "sleep 300"]);
+    t.must(&["new-window", "-d", "-t", "=beta:", "sleep 300"]);
+    assert!(
+        t.until(20, |t| {
+            let (out, _, _) = t.run(&["brief", "--print"]);
+            out.starts_with("Total agents (8), asking/waiting (8), done (0)\n")
+        }),
+        "the agents never all stopped: {}",
+        t.run(&["brief", "--print"]).0
+    );
+    // The same filter from the command line, for the list read aloud.
+    let (out, _, ok) = t.run(&["brief", "--print", "--filter", "s:beta"]);
+    assert!(
+        ok && out.contains("\nFilter s:beta: 2 of 8 shown\n"),
+        "{out}"
+    );
+    assert!(out.contains("beta:") && !out.contains("alpha:"), "{out}");
+
+    let shows = |what: &str| {
+        assert!(
+            t.until(10, |t| t.capture("=here:").contains(what)),
+            "the brief never showed {what:?}:\n{}",
+            t.capture("=here:")
+        );
+    };
+    let key = |k: &str| {
+        t.must(&["send-keys", "-t", "=here:", k]);
+    };
+    // By its path: a login shell may put another build first on PATH.
+    let brief = format!("'{}' brief", t.binary.display());
+    t.type_until("=here:", &brief, "7-8  2 waiting");
+    key("n");
+    shows("1-6  6 waiting");
+    key("f");
+    shows("filter:");
+    t.must(&["send-keys", "-t", "=here:", "-l", "s:beta"]);
+    shows("filter: s:beta");
+    key("Enter");
+    shows("Filter s:beta: 2 of 8 shown");
+    key("Escape");
+    shows("7-8  2 waiting");
+    // 8 is off this page, so it goes nowhere and says so.
+    key("8");
+    shows("There is no 8 on this page. It has 1-6.");
+    key("n");
+    shows("1-6  6 waiting");
+    let screen = t.capture("=here:");
+    let place = screen
+        .lines()
+        .find_map(|l| l.split_once(" 8  ").map(|(_, rest)| rest))
+        .and_then(|rest| rest.split_whitespace().next())
+        .unwrap_or_else(|| panic!("no row 8:\n{screen}"))
+        .to_string();
+    key("8");
+    let (session, rest) = place.split_once(':').expect("session:window.pane");
+    let window = rest.split('.').next().unwrap_or_default();
+    let target = format!("={session}:");
+    assert!(
+        t.until(10, |t| {
+            t.tmux(&["display-message", "-p", "-t", &target, "#{window_index}"]) == window
+        }),
+        "8 was {place} and {session} is on another window"
     );
 }
 

@@ -1423,6 +1423,17 @@ pub const QUESTION_SKIP: &[&str] = &[
     // The mode line and the hints.
     r"^\s*⏵⏵ ",
     r"^\s*\? for shortcuts",
+    r"^\s*new task\? /clear to save ",
+    // Notices about the agent itself.
+    r"^\s*[✘✔] (Auto-update failed|Update installed)",
+    r"^\s*∷ Compacted while idle",
+    r"^\s*Grok Build\s+\d",
+    r"^\s*Update: v\d",
+    // A tip with its own menu: `Heads up · …` over `1: Learn more … 0: Dismiss`,
+    // and the `[-]` that folds it, on a line of its own above.
+    r"^\s*\[[-+]\]\s*$",
+    r"^\s*Heads up · ",
+    r"^\s*1: .*\s0: Dismiss\s*$",
     r"(?i)^\s*esc to (cancel|interrupt)",
     // A dialog's numbered options, which sit under the question.
     r"^\s*[❯>]?\s*\d+\.\s",

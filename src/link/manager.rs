@@ -267,6 +267,9 @@ pub struct HostLink {
     /// The agents waiting on the host, from its last `inbox` answer; empty
     /// whenever the link isn't up, since an old list would read as now.
     pub inbox: Vec<crate::inbox::Entry>,
+    /// The host's agents that are busy or being read, from the same answer;
+    /// `None` while the link isn't up, or from a bridge that doesn't say.
+    pub working: Option<Vec<crate::inbox::Entry>>,
     /// Every entry the last answer held, by [`entry_key`], so the next one
     /// sounds only for what is new. Kept while the link is down, so a link
     /// coming back doesn't sound for what was already waiting.
@@ -313,6 +316,7 @@ impl HostLink {
             themes: std::collections::HashMap::new(),
             watching: false,
             inbox: Vec::new(),
+            working: None,
             inbox_known: std::collections::HashSet::new(),
             inbox_seeded: false,
             dirs: Vec::new(),
@@ -399,6 +403,10 @@ pub struct HostView {
     /// host's name in [`crate::inbox::Entry::host`].
     #[serde(default)]
     pub inbox: Vec<crate::inbox::Entry>,
+    /// The host's agents that are busy or being read; `None` when the host
+    /// doesn't say, which isn't the same as having none.
+    #[serde(default)]
+    pub working: Option<Vec<crate::inbox::Entry>>,
     /// What picking one of the host's sessions does.
     #[serde(default)]
     pub open: crate::config::HostOpen,
@@ -474,6 +482,7 @@ impl Links {
                 hello_ms: h.hello_ms,
                 tried_at: h.tried_at,
                 inbox: h.inbox.clone(),
+                working: h.working.clone(),
                 open: h.host.open,
                 pushing: h.watching,
                 poll_secs: h.host.poll_secs,
@@ -497,12 +506,13 @@ impl Links {
     pub fn inbox_heard(
         &mut self,
         name: &str,
-        mut entries: Vec<crate::inbox::Entry>,
+        (mut entries, mut working): super::Agents,
     ) -> Option<crate::config::EarconEvent> {
         let h = self.get_mut(name)?;
-        for e in &mut entries {
+        for e in entries.iter_mut().chain(working.iter_mut().flatten()) {
             e.host = name.to_string();
         }
+        h.working = working;
         let sound = arrival_sound(&h.inbox_known, &entries).filter(|_| h.inbox_seeded);
         h.inbox_seeded = true;
         h.inbox_known = entries.iter().map(entry_key).collect();
@@ -815,6 +825,7 @@ impl Links {
                 // The inbox is the host's only while it can be heard, and
                 // so are the bar's segments.
                 h.inbox.clear();
+                h.working = None;
                 h.segments.clear();
                 h.windows.clear();
                 h.watching = false;
@@ -1153,14 +1164,10 @@ async fn sessions_heard(
 }
 
 /// An inbox answer kept, and the sound it earns played.
-async fn inbox_heard(
-    state: &Arc<Mutex<ServerState>>,
-    name: &str,
-    entries: Vec<crate::inbox::Entry>,
-) {
+async fn inbox_heard(state: &Arc<Mutex<ServerState>>, name: &str, agents: super::Agents) {
     let (sound, earcons, quiet) = {
         let mut st = state.lock().await;
-        let sound = st.links.inbox_heard(name, entries);
+        let sound = st.links.inbox_heard(name, agents);
         (sound, st.config.earcons.clone(), st.is_quiet())
     };
     // The host's agents sound as the local ones do, and are held by this
@@ -1196,8 +1203,13 @@ impl crate::link_capnp::session_sink::Server for Sink {
         params: crate::link_capnp::session_sink::InboxParams,
         _: crate::link_capnp::session_sink::InboxResults,
     ) -> Result<(), capnp::Error> {
-        let entries = super::read_entries(params.get()?.get_entries()?)?;
-        inbox_heard(&self.state, &self.name, entries).await;
+        let p = params.get()?;
+        let entries = super::read_entries(p.get_entries()?)?;
+        let working = match p.has_working() {
+            true => Some(super::read_entries(p.get_working()?)?),
+            false => None,
+        };
+        inbox_heard(&self.state, &self.name, (entries, working)).await;
         Ok(())
     }
 
@@ -1400,7 +1412,7 @@ async fn polling(
             }
             if inbox_served {
                 match link.inbox().await {
-                    Ok(Ok(entries)) => inbox_heard(state, name, entries).await,
+                    Ok(Ok(agents)) => inbox_heard(state, name, agents).await,
                     // The host said no; its agents are left out until it
                     // says yes.
                     Ok(Err(_)) => {}
@@ -1598,6 +1610,7 @@ mod tests {
             state: state.into(),
             question: "go on?".into(),
             host: String::new(),
+            ..Default::default()
         }
     }
 
@@ -1608,25 +1621,28 @@ mod tests {
         links.replace(vec![(host("vm", LinkMode::OnDemand), Kept::Config)]);
         links.set_state("vm", State::Up);
         assert_eq!(
-            links.inbox_heard("vm", vec![waiting("%1", 5, "asked")]),
+            links.inbox_heard("vm", (vec![waiting("%1", 5, "asked")], None)),
             None,
             "the first answer only learns what was waiting"
         );
         assert_eq!(links.inbox()[0].host, "vm", "each entry says its host");
         assert_eq!(
-            links.inbox_heard("vm", vec![waiting("%1", 5, "asked")]),
+            links.inbox_heard("vm", (vec![waiting("%1", 5, "asked")], None)),
             None,
             "nothing new"
         );
         assert_eq!(
             links.inbox_heard(
                 "vm",
-                vec![waiting("%1", 5, "asked"), waiting("%2", 9, "done")]
+                (
+                    vec![waiting("%1", 5, "asked"), waiting("%2", 9, "done")],
+                    None
+                )
             ),
             Some(EarconEvent::Done)
         );
         assert_eq!(
-            links.inbox_heard("vm", vec![waiting("%1", 12, "asked")]),
+            links.inbox_heard("vm", (vec![waiting("%1", 12, "asked")], None)),
             Some(EarconEvent::Asked),
             "stopped again is new"
         );
@@ -1640,7 +1656,7 @@ mod tests {
         assert!(links.inbox().is_empty(), "nothing from a host that is down");
         links.set_state("vm", State::Up);
         assert_eq!(
-            links.inbox_heard("vm", vec![waiting("%1", 12, "asked")]),
+            links.inbox_heard("vm", (vec![waiting("%1", 12, "asked")], None)),
             None,
             "a link coming back doesn't sound for what was already there"
         );

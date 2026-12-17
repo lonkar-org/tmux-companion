@@ -87,7 +87,7 @@ The research says these are reasoning, not findings, so most end in "user".
 | A notification budget, batched at natural breaks | build / user | Needs the speech sink's polite queue, and users to say whether it helps |
 | Time awareness, opt-in | build / user | Easy to compute from the journal; whether it helps or nags is a user question |
 | A low-stimulation profile | easy | On main: the calm picker recipe, `[quiet] daily`, `[bar] colour = false`. Needs bundling as a profile |
-| `brief` sorted by action, capped with "and N more" | easy | Check what `brief` does with a long list |
+| `brief` sorted by action, capped with "and N more" | done | Sorted by what needs an answer; the drawn one is pages of six with a line for what is above and below, and `brief --print` lists all of them |
 | Consistent words, a glossary | easy | Mostly careful already. "asked" and "waiting" are both used for an agent that stopped |
 | Everything opt-in and reversible | done | Every setting added this round defaults off |
 

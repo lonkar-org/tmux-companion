@@ -2045,6 +2045,79 @@ fn pane_id(side: &Side, bin: &Path, target: &str) -> String {
     side.must(bin, &["display-message", "-p", "-t", target, "#{pane_id}"])
 }
 
+/// B's busy agent is counted in A's brief and listed with `--busy`, and what
+/// B's stopped one wrote once idle is its last words there: pushed by a bridge
+/// that watches, and asked for from one that only answers.
+#[test]
+fn a_hosts_busy_agents_and_recaps_are_in_the_brief() {
+    for (name, methods) in [("working", ""), ("workpoll", "sessions,inbox")] {
+        let Some(p) = Pair::start(name) else {
+            return;
+        };
+        std::fs::write(
+            p.b.config(),
+            "[agents]\nprograms = [\"sleep\"]\nwaiting_secs = 3600\ninterval_secs = 1\n",
+        )
+        .expect("B config");
+        p.b.must(&p.bin, &["new-session", "-d", "-s", "api", "sleep 600"]);
+        p.b.must(
+            &p.bin,
+            &[
+                "new-session",
+                "-d",
+                "-s",
+                "web",
+                "printf 'Done.\\n\u{203b} recap: All moved. Next, say when.\\n'; exec sleep 600",
+            ],
+        );
+        let web = pane_id(&p.b, &p.bin, "=web:");
+        let extra = if methods.is_empty() {
+            Vec::new()
+        } else {
+            vec![wrapped_bridge(
+                &p,
+                "old",
+                &format!(
+                    "#!/bin/sh\nexec {} \"$@\" --methods {methods}\n",
+                    binary().display()
+                ),
+            )]
+        };
+        p.a_config(&p.b_command(&extra), "poll_secs = 1");
+        let (out, err, ok) = p.a(&["hosts", "connect", "b"]);
+        assert!(ok, "{out}{err}");
+        wait_for(20, "both of B's agents counted as busy", || {
+            let (out, _, _) = p.a(&["brief", "--print"]);
+            out.starts_with("Total agents (2), asking/waiting (0), done (0), busy (2)\n")
+        });
+        let (out, err, ok) = p.b(&["agent", "done", "--pane", &web]);
+        assert!(ok, "{out}{err}");
+        let mut brief = String::new();
+        wait_for(20, "the one that stopped out of the busy ones", || {
+            brief = p.a(&["brief", "--print"]).0;
+            brief.starts_with("Total agents (2), asking/waiting (0), done (1), busy (1)\n")
+        });
+        let row = brief
+            .lines()
+            .find(|l| l.contains("web:"))
+            .unwrap_or_default();
+        assert!(
+            row.contains(" on b") && row.ends_with("All moved. Next, say when."),
+            "{brief}"
+        );
+        assert!(!brief.contains("api:"), "{brief}");
+        let (busy, _, _) = p.a(&["brief", "--print", "--busy"]);
+        assert!(
+            busy.lines()
+                .any(|l| l.contains("api:") && l.contains(" on b") && l.contains("busy")),
+            "{busy}"
+        );
+        // Nothing busy is something waiting: the inbox is as it was.
+        let (inbox, _, _) = p.a(&["inbox", "--print"]);
+        assert_eq!(inbox.lines().count(), 1, "{inbox}");
+    }
+}
+
 /// `brief` says each host in one line from what A already knows, and starts
 /// no link for it: with B's daemon gone, a brief that linked would start it
 /// again through the bridge.

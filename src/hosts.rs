@@ -1565,6 +1565,7 @@ mod tests {
             hello_ms: 0,
             tried_at: 0,
             inbox: Vec::new(),
+            working: None,
             open: crate::config::HostOpen::Mirror,
             pushing: false,
             poll_secs: 5,
@@ -1586,8 +1587,8 @@ mod tests {
             since: 0,
             lines: String::new(),
             state: state.into(),
-            question: String::new(),
             host: "vm".into(),
+            ..Default::default()
         };
         up.inbox = vec![agent("asked"), agent("done")];
         assert_eq!(

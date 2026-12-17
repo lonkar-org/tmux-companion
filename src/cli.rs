@@ -583,6 +583,13 @@ pub enum Cmd {
         /// when something is waiting or wrong, and say nothing otherwise
         #[arg(long)]
         hook: bool,
+        /// List the busy agents too, after the ones that stopped
+        #[arg(long)]
+        busy: bool,
+        /// Only the agents this keeps: `s:api` a session, `h:vm,web` hosts,
+        /// `h:local` this machine, anything else a word in any of them
+        #[arg(long, value_name = "WORDS", default_value = "")]
+        filter: String,
     },
 
     /// A shell you pull out beside this pane and put away, process and
@@ -1346,7 +1353,12 @@ pub async fn run(command: Cmd) -> anyhow::Result<()> {
         Cmd::Kill { pane, grace, ask } => crate::kill::run(pane, grace, ask).await?,
         Cmd::Promote { name, pane } => crate::promote::run(name, pane).await?,
         Cmd::Click { range } => crate::click::run(range).await?,
-        Cmd::Brief { print, hook } => crate::brief::run(print, hook).await?,
+        Cmd::Brief {
+            print,
+            hook,
+            busy,
+            filter,
+        } => crate::brief::run(print, hook, busy, &filter).await?,
         Cmd::Pocket { name, pane } => crate::pocket::run(name, pane).await?,
         Cmd::Agent { action } => crate::agent::run(action).await?,
         Cmd::Inbox { print } => crate::inbox::run(print).await?,

@@ -110,25 +110,73 @@ reaches this with the segment's name; it runs what
 .Ic [[status.right.segments]] on_click
 says for that segment, or the default: the inbox for the agent count, the
 brief for the health mark, nothing for the rest.
-.It Ic brief Op Fl -print , Fl -hook
-What needs you, on one screen: the agents waiting and what each one asked,
-the reasons the health mark is up, the sessions nobody has touched for three
-days, how long a sitting has run when the chunk clock is on, quiet hours when
-they are on, and one line of numbers with when the last snapshot was.
+.It Ic brief Oo Fl -print Oc Oo Fl -busy Oc Oo Fl -filter Ar words Oc Op Fl -hook
+What needs you, on one screen: the agents that have stopped, on this machine
+and on every host whose link is up, the reasons the health mark is up, the
+sessions nobody has touched for three days, how long a sitting has run when
+the chunk clock is on, quiet hours when they are on, and how many sessions
+there are with when the last snapshot was.
 Everything on it is a command of its own; this is the one look on sitting
 down, and somewhere to act from.
 .Pp
-In a terminal it waits for keys, and a footer names the ones that do
-something right now:
+The first line counts every agent, whatever is listed under it:
+.Ql Total agents (12), asking/waiting (7), done (4), busy (1) .
+Busy, and reading for an agent whose pane is in copy mode, are said only when
+there are any.
+.Ql busy on vm not counted
+means that host's build does not say which of its agents are working, so the
+total is short by those.
+.Pp
+Under it is one row for each agent that has stopped: where, the agent, its
+title, how it stopped, how long ago and its last words.
+An agent that
+.Cm asked
+comes first, then
+.Cm waiting ,
+then
+.Cm done ,
+and in each the one that stopped last comes first, whichever machine it is on.
+The last words are claude's recap when that is the newest thing on its screen,
+the last sentence it said otherwise, and nothing when it has said nothing.
+A recap too long for its column is cut to what follows its last
+.Ql Next, ,
+and
+.Fl -print
+has all of it.
+.Pp
+In a terminal it waits for keys, six agents to a page, and a footer names the
+ones that do something right now:
 .Bl -tag -width Ds -compact
 .It Ar number
-go to that waiting agent's pane, or to that idle session; the numbers run on
-from the agents into the idle sessions, and with ten rows or more a digit
-that could start a longer number waits for the next digit or enter
-.It Ic c Ar number
-close that idle session, asking first, its layout saved, as
+go to that agent's pane; the numbers run on from page to page, and only the
+ones on the page answer, so
+.Ql 8
+is one key on the second page and
+.Ql 12
+is two, with no enter
+.It Ic n , p
+the next page, the page before; a line above the rows and one below say how
+many are there and in what state
+.It Ic b
+add the busy agents and the ones being read after the rest, with how long
+they have been at it, or leave them out again
+.It Ic f
+filter, by words ended with enter:
+.Ql s:api
+for sessions with
+.Ql api
+in their name,
+.Ql h:vm,web
+for either host,
+.Ql h:local
+for this machine, and anything else for a word in the session, host, agent or
+title.
+Words with a space between them all have to match.
+Nothing typed clears it, and it goes when the brief closes
+.It Ic c
+open the
 .Ic sessions idle
-does
+picker, where enter closes a session, its layout saved
 .It Ic h
 acknowledge the health reasons, as
 .Ic health ack
@@ -151,18 +199,30 @@ save a snapshot, as
 does
 .It Ic z
 an hour of quiet, or with quiet on, the end of it
-.It Ic q , Ic Esc , Ic Enter
+.It Ic Esc
+clear the filter, or with none, close
+.It Ic q , Ic Enter
 close
 .El
 .Pp
 Going somewhere, and
+.Ic c ,
 .Ic i
 and
 .Ic j ,
 end the brief.
 The rest say one line about what they did and draw the brief again.
 .Fl -print
-prints and exits, with no numbers and no keys.
+prints and exits: every stopped agent in the same order, with no pages, no
+numbers, no keys and nothing cut.
+.Fl -busy
+and
+.Fl -filter
+are
+.Ic b
+and
+.Ic f
+from the command line, for the printed list and for the one the keys start on.
 .Fl -hook
 is for the
 .Ic client-attached
@@ -1109,8 +1169,10 @@ Between a hook and silence sits the terminal bell: an agent that rings it
 sets the window's bell flag until the window is visited, and an agent pane
 with the flag up reads as asked.
 .It Ic inbox Op Fl -print
-The agents waiting on you, longest wait first, each with the question it
-asked: the daemon captures the last lines of an agent's screen the moment it
+The agents waiting on you, in the order
+.Ic brief
+has them, the ones that asked first and the latest first, each with the
+question it asked: the daemon captures the last lines of an agent's screen the moment it
 stops drawing, or the moment its hook says
 .Cm asked
 or
@@ -1136,8 +1198,12 @@ The question is the last line of the screen that is something the agent
 said: the input box at the foot of the screen and whatever is under it are
 cut, and then every line matching one of
 .Ic [agents] question_skip ,
-a list of regular expressions that ships covering rules, spinners, hints and a
-dialog's numbered options.
+a list of regular expressions that ships covering rules, spinners, hints,
+notices about the agent itself and a dialog's numbered options.
+It is empty when that leaves nothing, or when the newest line is a prompt you
+sent and the agent has not answered.
+An agent that draws again without a new sentence, a recap or a notice, is
+still the same stop: its screen is captured once more and its time stays.
 .Ic [agents] inbox
 turns the capture off, and
 .Ic [agents] nudge_after_secs

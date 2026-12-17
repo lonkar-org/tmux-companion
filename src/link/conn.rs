@@ -322,9 +322,10 @@ impl Link {
         }
     }
 
-    /// The agents waiting on the host, within the connect time; the two
-    /// errors as for [`Link::segments`].
-    pub async fn inbox(&mut self) -> Result<Result<Vec<crate::inbox::Entry>, String>, String> {
+    /// The agents waiting on the host and the ones that aren't, `None` from a
+    /// bridge that doesn't say, within the connect time; the two errors as
+    /// for [`Link::segments`].
+    pub async fn inbox(&mut self) -> Result<Result<super::Agents, String>, String> {
         let req = self.bridge.inbox_request();
         let answer = match tokio::time::timeout(self.connect, req.send().promise).await {
             Err(_) => return Err(self.fail(Some(self.connect)).await),
@@ -334,7 +335,14 @@ impl Link {
             Ok(Err(e)) => return Err(self.fail_with(e).await),
             Ok(Ok(a)) => a,
         };
-        match answer.get().and_then(|r| read_entries(r.get_entries()?)) {
+        match answer.get().and_then(|r| {
+            let entries = read_entries(r.get_entries()?)?;
+            let working = match r.has_working() {
+                true => Some(read_entries(r.get_working()?)?),
+                false => None,
+            };
+            Ok((entries, working))
+        }) {
             Ok(v) => Ok(Ok(v)),
             Err(e) => Err(self.fail_with(e).await),
         }

@@ -254,6 +254,10 @@ pub struct WatchAnswer {
     pub sessions: SessionsAnswer,
     /// This machine's own waiting agents, longest wait first.
     pub inbox: Vec<crate::inbox::Entry>,
+    /// This machine's own agents that are busy or being read; `None` from a
+    /// daemon from before they were kept.
+    #[serde(default)]
+    pub working: Option<Vec<crate::inbox::Entry>>,
     /// Each grouped session with a client whose `@tc-mirror` is the machine
     /// asked about, with its segments.
     pub segments: Vec<(String, Vec<Segment>)>,
@@ -523,6 +527,10 @@ pub fn read_windows(
         .collect()
 }
 
+/// A host's agents off the wire: the ones that stopped, and the ones that
+/// haven't when its bridge is new enough to say.
+pub type Agents = (Vec<crate::inbox::Entry>, Option<Vec<crate::inbox::Entry>>);
+
 /// An inbox off the wire, each string cleaned, at most [`MAX_SESSIONS`].
 pub fn read_entries(
     list: capnp::struct_list::Reader<'_, link_capnp::entry::Owned>,
@@ -536,10 +544,10 @@ pub fn read_entries(
                 program: text(r.get_program())?,
                 path: text(r.get_path())?,
                 since: r.get_since(),
-                lines: String::new(),
                 state: text(r.get_state())?,
                 question: text(r.get_question())?,
-                host: String::new(),
+                recap: text(r.get_recap())?,
+                ..Default::default()
             })
         })
         .collect()
@@ -1190,6 +1198,26 @@ mod tests {
             ..Hello::default()
         };
         assert!(all.lacks().is_empty());
+    }
+
+    #[test]
+    fn a_bridge_that_names_no_working_agents_is_not_one_with_none() {
+        use link_capnp::session_sink::inbox_params as inbox;
+        let mut msg = capnp::message::Builder::new_default();
+        let mut older = msg.init_root::<inbox::Builder<'_>>();
+        older
+            .reborrow()
+            .init_entries(1)
+            .get(0)
+            .set_question("go on?");
+        let read = older.into_reader();
+        assert!(!read.has_working());
+        let entries = read_entries(read.get_entries().unwrap()).unwrap();
+        assert_eq!(entries[0].last_words(), "go on?");
+        let mut msg = capnp::message::Builder::new_default();
+        let mut none = msg.init_root::<inbox::Builder<'_>>();
+        none.reborrow().init_working(0);
+        assert!(none.into_reader().has_working());
     }
 
     #[test]

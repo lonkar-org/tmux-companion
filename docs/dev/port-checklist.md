@@ -189,6 +189,9 @@ pid.
 - `hosts` in a terminal is a picker of the hosts and their sessions, with
   `hosts --print` the lines it was; `hosts edit`, `host rename` and `host
   close` are new, each a key in it. Nothing to port.
+- `brief --busy` and `brief --filter` are new, with the pages, the filter and
+  the one list for every machine: `docs/dev/design-brief-agents.md`. Nothing
+  to port.
 - `health note` is new: a reason on the health mark from a tool outside the
   daemon, kept in the state directory. Nothing to port.
 - `quiet --focus [NAME]` and `--focus-off` are new, with

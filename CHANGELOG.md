@@ -3,6 +3,50 @@
 Kept in the shape [keep a changelog](https://keepachangelog.com) suggests, one
 entry per phase of the comrades port.
 
+## Unreleased
+
+### Added
+
+- The brief lists every agent that stopped, in pages of six: `n` and `p` turn
+  them, the numbers run on and a number on the page goes there. `b` adds the
+  busy agents, and `f` filters by session (`s:api`), host (`h:vm,web`,
+  `h:local`) or any word until the brief closes. `brief --print` lists them
+  all with no pages, for a screen reader or a script, and takes `--busy` and
+  `--filter`.
+
+- The brief's last column is claude's recap when that's the newest thing it
+  said, cut to what follows `Next,` when it doesn't fit. A recap no longer
+  makes an agent without hooks look as if it had just stopped, or plays its
+  sound again.
+- A host's busy agents are counted in the brief and listed by `b`, and its
+  agents' recaps come over the link. Both need this build on the host too;
+  until then the brief's first line says `busy on vm not counted`.
+
+### Changed
+
+- The brief's agents are in one order for every machine: the ones that asked,
+  then waiting, then done, the latest first in each. They were longest wait
+  first with each host's after this machine's, and past the fifth they were
+  left out without a word.
+- The inbox, and `inbox --print`, list agents in the brief's order. They were
+  longest wait first.
+- The brief's columns line up, with the agent and its title apart, and its
+  first line counts every machine's agents.
+- Idle sessions are one line on the brief, and `c` opens the `sessions idle`
+  picker to close one. They had numbers that went there; the project picker
+  does that.
+
+- An agent that has said nothing has an empty question in the inbox, the brief,
+  a nudge and the journal, where the last line of its screen stood in. The
+  shipped `[agents] question_skip` covers update notices, the `/clear` hint, claude's `Heads up` tips and
+  grok's version line; a list of your own replaces it and needs them added.
+
+### Fixed
+
+- The status line no longer reads as the question of a claude session with a
+  name. claude writes the name into the rule above its input box, and that
+  rule wasn't taken for one. grok's box is cut off the same way now.
+
 ## 0.12.0 - 2026-12-14
 
 A video, song, picture or PDF on another machine opens on this one now, without copying it over first. In a mirror session, `play FILE` or `open` in copy mode hands it to your own player, and a video or song is read over the link as it plays, so you can skip around in it without waiting for the whole file. Both machines need 0.12.0 for that. The players are separate apps and VLC hasn't been tried with a screen reader yet.

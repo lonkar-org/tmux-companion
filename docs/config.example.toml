@@ -727,7 +727,8 @@ show = "waiting"
 # it and whatever sits below, is cut before these are tried, so they are for
 # what is left above it. In order: a rule or the edge of a box, an empty
 # prompt, a spinner, the line a finished turn leaves, tool output, the mode
-# line, two hints, and a dialog's numbered options. A pattern that does not
+# line, two hints, notices about the agent itself, a tip with its menu, and
+# a dialog's numbered options. A pattern that does not
 # parse matches nothing.
 question_skip = [
   '^[\s─━═╭╮╰╯│┃|-]*$',
@@ -737,6 +738,14 @@ question_skip = [
   '^\s*⎿',
   '^\s*⏵⏵ ',
   '^\s*\? for shortcuts',
+  '^\s*new task\? /clear to save ',
+  '^\s*[✘✔] (Auto-update failed|Update installed)',
+  '^\s*∷ Compacted while idle',
+  '^\s*Grok Build\s+\d',
+  '^\s*Update: v\d',
+  '^\s*\[[-+]\]\s*$',
+  '^\s*Heads up · ',
+  '^\s*1: .*\s0: Dismiss\s*$',
   '(?i)^\s*esc to (cancel|interrupt)',
   '^\s*[❯>]?\s*\d+\.\s',
 ]

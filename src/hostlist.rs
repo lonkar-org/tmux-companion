@@ -453,6 +453,7 @@ mod tests {
             hello_ms: 0,
             tried_at: 0,
             inbox: Vec::new(),
+            working: None,
             open: crate::config::HostOpen::default(),
             pushing: true,
             poll_secs: 5,

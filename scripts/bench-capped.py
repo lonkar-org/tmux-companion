@@ -653,6 +653,7 @@ def conf_file():
         f'bind -n M-c display-popup -B -E -w 65% -h 65% "{BIN} new-window"',
         f'bind -n M-p display-popup -B -E -w 80% -h 70% "{BIN} panes"',
         f'bind -n M-k display-popup -B -E -w 80% -h 60% "{BIN} keys"',
+        f'bind -n M-b display-popup -B -E -w 90% -h 75% "{BIN} brief"',
         'bind -n M-e display-popup -B -E -w 65% -h 65% "printf POPUPREADY; sleep 0.2"',
         f'bind -n M-o display-popup -B -E -w 80% -h 70% "{BIN} switch sessions"',
         f'bind -n M-h display-popup -B -E -w 90% -h 60% "{BIN} hosts"',
@@ -714,8 +715,12 @@ PICKERS = [
     # src/open.rs, the first row for the query it opens on; the title is on
     # the loading frame, drawn before the directory is walked.
     ("open file", "M-f", b"src/open.rs", b"Open a file under"),
+    ("brief", "M-b", b"Total agents", b"Brief ]"),
     ("empty popup", "M-e", b"POPUPREADY", None),
 ]
+# Popups with no query to type into: opened and timed, and nothing else. The
+# brief's letters are keys, so the type-ahead below would close it.
+NO_QUERY = {"M-e", "M-b"}
 # The hosts picker has rows only with a host to list: with REMOTE, the fake
 # host's line is its first row. Without one it opens the add form instead.
 if REMOTE:
@@ -985,16 +990,16 @@ def main():
                 seen.append(ms)
                 frames.append(framed if frame is not None else ms)
                 time.sleep(0.3)   # let the trace file catch the marks
-                ph = phases(wall, trace_lines(wall)) if key != "M-e" else None
+                ph = phases(wall, trace_lines(wall)) if key not in NO_QUERY else None
                 if ph:
                     split.append(ph)
-                    if key != "M-e" and ms is not None:
+                    if key not in NO_QUERY and ms is not None:
                         b, k = burst(t, ph["pid"])
                         typed.append(b)
                         per_key.append(k)
                         longq.append(input_lag(t, ph["pid"]))
                 t.keys("Escape")
-                if key != "M-e":
+                if key not in NO_QUERY:
                     # Type-ahead: the query sent the moment the key has been.
                     # The query with the picker's cursor block after it: the
                     # pty's own echo shows the bare letters before the picker
@@ -1005,13 +1010,13 @@ def main():
                     lost += typed_ms is None
                     t.keys("Escape")
             res = {"seen": stats(seen), "frame": stats(frames)}
-            if key != "M-e":
+            if key not in NO_QUERY:
                 res["typeahead"] = stats(ahead)
                 res["typeahead_lost"] = lost
                 res["input20"] = stats(longq)
             for p in ("spawn", "chrome", "rows", "paint", "draw"):
                 res[p] = stats([s.get(p) for s in split])
-            if key != "M-e":
+            if key not in NO_QUERY:
                 res["burst5"] = stats(typed)
                 res["per_key"] = stats(per_key)
             out["pickers"][name] = res

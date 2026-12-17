@@ -151,6 +151,9 @@ pub struct ServerState {
     pub offline_since: Option<u64>,
     /// The agents that have stopped, keyed by pane id, kept by the inbox task.
     pub inbox: std::collections::HashMap<String, crate::inbox::Entry>,
+    /// The agents that haven't: the busy ones and the ones somebody is
+    /// reading, in order, from the same pass; `None` until the first one.
+    pub working: Option<Vec<crate::inbox::Entry>>,
     /// Which of them have been nudged about, so each is nudged once.
     pub nudged: std::collections::HashSet<String>,
     /// When quiet hours end, in unix seconds; none or past means not quiet.
@@ -252,6 +255,7 @@ impl ServerState {
             health_cache: None,
             offline_since: None,
             inbox: std::collections::HashMap::new(),
+            working: None,
             nudged: std::collections::HashSet::new(),
             quiet_until: None,
             focus: None,
@@ -442,17 +446,24 @@ impl ServerState {
 
     /// Keep the inbox a pass just worked out, and wake a waiting `watch`
     /// when it differs from the one held.
-    pub fn inbox_set(&mut self, inbox: HashMap<String, crate::inbox::Entry>) {
+    pub fn inbox_set(
+        &mut self,
+        inbox: HashMap<String, crate::inbox::Entry>,
+        working: Vec<crate::inbox::Entry>,
+    ) {
         let same = inbox.len() == self.inbox.len()
             && inbox.iter().all(|(id, e)| {
                 self.inbox.get(id).is_some_and(|o| {
                     o.since == e.since
                         && o.state == e.state
                         && o.question == e.question
+                        && o.recap == e.recap
                         && o.at == e.at
                 })
             });
+        let same = same && self.working.as_ref() == Some(&working);
         self.inbox = inbox;
+        self.working = Some(working);
         if !same {
             self.watch_bump();
         }

@@ -189,6 +189,19 @@ impl bridge::Server for Bridge {
         let entries: Vec<crate::inbox::Entry> =
             entries.into_iter().filter(|e| e.host.is_empty()).collect();
         write_entries(results.get().init_entries(entries.len() as u32), &entries);
+        // Left unset when the daemon here is too old to say, or keeps no
+        // list, so the other side knows it wasn't told.
+        let working: Option<Vec<crate::inbox::Entry>> =
+            match ask(Request::raw("__working", serde_json::Value::Null)).await {
+                Ok(answer) => json(&answer)?,
+                Err(_) => None,
+            };
+        if let Some(mut working) = working {
+            // The two were asked for a moment apart: an agent in both stopped
+            // in between.
+            working.retain(|w| !entries.iter().any(|e| e.id == w.id));
+            write_entries(results.get().init_working(working.len() as u32), &working);
+        }
         Ok(())
     }
 
@@ -356,6 +369,7 @@ fn open_checked(found: &crate::media::HandleAnswer) -> Result<std::fs::File, cap
 struct Pushed {
     sessions: Option<Vec<Session>>,
     inbox: Option<Vec<crate::inbox::Entry>>,
+    working: Option<Vec<crate::inbox::Entry>>,
     segments: std::collections::HashMap<String, (Vec<Segment>, Vec<Window>, super::Theme)>,
     offers: std::collections::HashSet<String>,
     /// The other side answered an offer `unimplemented`: it's from before
@@ -374,7 +388,8 @@ fn inbox_differs(a: &[crate::inbox::Entry], b: &[crate::inbox::Entry]) -> bool {
                 &x.path,
                 x.since,
                 &x.state,
-                x.question_line(),
+                &x.question,
+                &x.recap,
             ) != (
                 &y.id,
                 &y.at,
@@ -382,7 +397,8 @@ fn inbox_differs(a: &[crate::inbox::Entry], b: &[crate::inbox::Entry]) -> bool {
                 &y.path,
                 y.since,
                 &y.state,
-                y.question_line(),
+                &y.question,
+                &y.recap,
             )
         })
 }
@@ -436,15 +452,30 @@ async fn push(
         .filter(|e| e.host.is_empty())
         .collect();
     inbox.truncate(super::MAX_SESSIONS);
-    if pushed
-        .inbox
-        .as_ref()
-        .is_none_or(|old| inbox_differs(old, &inbox))
+    let mut working = answer.working;
+    if let Some(w) = &mut working {
+        w.truncate(super::MAX_SESSIONS);
+    }
+    let working_differs = match (&pushed.working, &working) {
+        (Some(old), Some(new)) => inbox_differs(old, new),
+        (old, new) => old.is_some() != new.is_some(),
+    };
+    if working_differs
+        || pushed
+            .inbox
+            .as_ref()
+            .is_none_or(|old| inbox_differs(old, &inbox))
     {
+        // Both lists in one call: an agent that stopped leaves one for the
+        // other, and is never in neither.
         let mut req = sink.inbox_request();
         write_entries(req.get().init_entries(inbox.len() as u32), &inbox);
+        if let Some(w) = &working {
+            write_entries(req.get().init_working(w.len() as u32), w);
+        }
         req.send().promise.await?;
         pushed.inbox = Some(inbox);
+        pushed.working = working;
     }
     let now = crate::panes::now_secs();
     let mut gone: Vec<String> = pushed.segments.keys().cloned().collect();
@@ -501,7 +532,8 @@ fn write_entries(
         b.set_path(&e.path);
         b.set_since(e.since);
         b.set_state(&e.state);
-        b.set_question(e.question_line());
+        b.set_question(&e.question);
+        b.set_recap(&e.recap);
     }
 }
 
@@ -597,6 +629,21 @@ pub async fn run(methods: Option<String>) -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recap_is_news_to_the_other_side() {
+        let e = crate::inbox::Entry {
+            id: "%1".into(),
+            ..Default::default()
+        };
+        let mut later = e.clone();
+        assert!(!inbox_differs(
+            std::slice::from_ref(&e),
+            std::slice::from_ref(&later)
+        ));
+        later.recap = "All moved.".into();
+        assert!(inbox_differs(&[e], &[later]));
+    }
 
     #[test]
     fn an_older_bridge_is_one_told_to_serve_fewer_methods() {
