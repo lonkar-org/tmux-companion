@@ -25,8 +25,24 @@ mod tempfile_dir {
     }
 }
 
+/// Run it, again while the kernel calls the file busy. These tests run
+/// binaries they have just copied, side by side: a child another test forks
+/// during the copy holds the file open for writing until it execs, and Linux
+/// refuses to run it until then. It failed the 0.12.0 release's gate once.
+fn output(cmd: &mut Command) -> Output {
+    for _ in 0..100 {
+        match cmd.output() {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            o => return o.expect("run"),
+        }
+    }
+    panic!("{cmd:?} stayed busy for two seconds");
+}
+
 fn sh(cmd: &mut Command) -> Output {
-    let o = cmd.output().expect("run");
+    let o = output(cmd);
     assert!(
         o.status.success(),
         "{cmd:?} failed: {}",
@@ -112,18 +128,18 @@ fn release(name: &str) -> Release {
 }
 
 fn update(r: &Release, args: &[&str]) -> (bool, String) {
-    let o = Command::new(&r.exe)
-        .arg("update")
-        .args(args)
-        .env(
-            "TMUX_COMPANION_RELEASES",
-            format!("file://{}", r.root.display()),
-        )
-        .env("HOME", &r.home)
-        .env_remove("CARGO_HOME")
-        .env("TMUX_COMPANION_SOCK", r.home.join("no-daemon.sock"))
-        .output()
-        .expect("run update");
+    let o = output(
+        Command::new(&r.exe)
+            .arg("update")
+            .args(args)
+            .env(
+                "TMUX_COMPANION_RELEASES",
+                format!("file://{}", r.root.display()),
+            )
+            .env("HOME", &r.home)
+            .env_remove("CARGO_HOME")
+            .env("TMUX_COMPANION_SOCK", r.home.join("no-daemon.sock")),
+    );
     let text = format!(
         "{}{}",
         String::from_utf8_lossy(&o.stdout),
