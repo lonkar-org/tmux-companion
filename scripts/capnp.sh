@@ -25,7 +25,7 @@
 # edits by hand and keeps the generated `crate::link_capnp` paths valid.
 set -euo pipefail
 
-CAPNPC_VERSION=0.27.0
+CAPNPC_VERSION=0.28.5
 
 case "${1:-}" in
   --check) MODE=check ;;
