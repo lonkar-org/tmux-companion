@@ -30,9 +30,9 @@ use crate::{
 
 /// A failed call in words: the host's own reason when it gave one.
 fn said(name: &str, e: capnp::Error) -> String {
-    match e.extra.strip_prefix("remote exception: ") {
+    match e.extra().strip_prefix("remote exception: ") {
         Some(reason) => format!("{name}: {}", clean(reason)),
-        None => format!("{name}: {}", clean(&e.extra)),
+        None => format!("{name}: {}", clean(e.extra())),
     }
 }
 
@@ -304,8 +304,8 @@ impl Link {
         req.get().set_session(session);
         let answer = match tokio::time::timeout(self.connect, req.send().promise).await {
             Err(_) => return Err(self.fail(Some(self.connect)).await),
-            Ok(Err(e)) if e.extra.starts_with("remote exception: ") => {
-                return Ok(Err(clean(&e.extra["remote exception: ".len()..])));
+            Ok(Err(e)) if e.extra().starts_with("remote exception: ") => {
+                return Ok(Err(clean(&e.extra()["remote exception: ".len()..])));
             }
             Ok(Err(e)) => return Err(self.fail_with(e).await),
             Ok(Ok(a)) => a,
@@ -329,8 +329,8 @@ impl Link {
         let req = self.bridge.inbox_request();
         let answer = match tokio::time::timeout(self.connect, req.send().promise).await {
             Err(_) => return Err(self.fail(Some(self.connect)).await),
-            Ok(Err(e)) if e.extra.starts_with("remote exception: ") => {
-                return Ok(Err(clean(&e.extra["remote exception: ".len()..])));
+            Ok(Err(e)) if e.extra().starts_with("remote exception: ") => {
+                return Ok(Err(clean(&e.extra()["remote exception: ".len()..])));
             }
             Ok(Err(e)) => return Err(self.fail_with(e).await),
             Ok(Ok(a)) => a,
@@ -354,8 +354,8 @@ impl Link {
         let req = self.bridge.dirs_request();
         let answer = match tokio::time::timeout(self.connect, req.send().promise).await {
             Err(_) => return Err(self.fail(Some(self.connect)).await),
-            Ok(Err(e)) if e.extra.starts_with("remote exception: ") => {
-                return Ok(Err(clean(&e.extra["remote exception: ".len()..])));
+            Ok(Err(e)) if e.extra().starts_with("remote exception: ") => {
+                return Ok(Err(clean(&e.extra()["remote exception: ".len()..])));
             }
             Ok(Err(e)) => return Err(self.fail_with(e).await),
             Ok(Ok(a)) => a,
@@ -485,7 +485,7 @@ impl Link {
     /// refusing its config say, and its words are the reason. Anything else
     /// is the link breaking, and the command's own end says more.
     async fn fail_with(&mut self, e: capnp::Error) -> String {
-        if let Some(said) = e.extra.strip_prefix("remote exception: ") {
+        if let Some(said) = e.extra().strip_prefix("remote exception: ") {
             let said = clean(said);
             self.stop().await;
             return format!("{}: {said}", self.name);
