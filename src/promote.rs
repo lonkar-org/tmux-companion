@@ -158,6 +158,29 @@ async fn tmux(args: &[String]) {
     crate::cli::tmux(&borrowed).await;
 }
 
+/// The machine whose mirror the key was pressed in: the `@tc-mirror` of the
+/// client's session, when that session is another machine's grouped view.
+///
+/// That client is the mirror's attach, so it stays where it is: switched to
+/// the pane's new session, the mirror over there showed that session under
+/// the old one's name and the old one's other windows were in no mirror.
+async fn mirror_of_client() -> Option<String> {
+    let (_, session) = crate::cli::attached_client().await?;
+    let target = format!("={session}:");
+    let machine =
+        crate::cli::tmux_capture(&["display-message", "-p", "-t", &target, "#{@tc-mirror}"]).await;
+    Some(machine.trim().to_string()).filter(|m| !m.is_empty())
+}
+
+/// What `promote` says once the pane has moved: and, in a mirror, where the
+/// pane's new session is to be opened from, since this client stays put.
+fn moved_line(done: &str, session: &str, mirror: Option<&str>) -> String {
+    match mirror {
+        Some(machine) => format!("{done}; open {session} from {machine}"),
+        None => done.to_string(),
+    }
+}
+
 /// `promote`: move a pane into a session of its own.
 pub async fn run(name: Option<String>, pane: Option<String>) -> anyhow::Result<()> {
     let pane = pane
@@ -176,6 +199,7 @@ pub async fn run(name: Option<String>, pane: Option<String>) -> anyhow::Result<(
         None => crate::project::session_name(&here.path),
     };
     let there = crate::cli::session_exists(&format!("={wanted}")).await;
+    let mirror = mirror_of_client().await;
 
     match plan(&here, name.as_deref(), |_| there) {
         Plan::Refuse(why) => {
@@ -195,12 +219,15 @@ pub async fn run(name: Option<String>, pane: Option<String>) -> anyhow::Result<(
             // The client goes first when the pane is all its session holds:
             // the move closes that session, and with `detach-on-destroy` on,
             // which is tmux's default, a client still in it is detached.
-            if here.is_the_whole_session() {
+            if here.is_the_whole_session() && mirror.is_none() {
                 crate::cli::focus_session(&session).await?;
             }
             tmux(&move_args(&here, &session)).await;
-            crate::panes::jump(&here.pane).await;
-            println!("{} joined {session}", here.pane);
+            if mirror.is_none() {
+                crate::panes::jump(&here.pane).await;
+            }
+            let done = format!("{} joined {session}", here.pane);
+            println!("{}", moved_line(&done, &session, mirror.as_deref()));
         }
         Plan::New(session) => {
             let made = new_session_args(&session, &here.path);
@@ -224,8 +251,11 @@ pub async fn run(name: Option<String>, pane: Option<String>) -> anyhow::Result<(
                     detail: format!("promoted from {}", here.session),
                 });
             }
-            crate::panes::jump(&here.pane).await;
-            println!("{} is now session {session}", here.pane);
+            if mirror.is_none() {
+                crate::panes::jump(&here.pane).await;
+            }
+            let done = format!("{} is now session {session}", here.pane);
+            println!("{}", moved_line(&done, &session, mirror.as_deref()));
         }
     }
     Ok(())
@@ -244,6 +274,18 @@ mod tests {
             window_panes,
             session_windows,
         }
+    }
+
+    #[test]
+    fn a_mirror_is_told_where_to_open_the_new_session() {
+        assert_eq!(
+            moved_line("%7 is now session web", "web", None),
+            "%7 is now session web"
+        );
+        assert_eq!(
+            moved_line("%7 is now session web", "web", Some("mac")),
+            "%7 is now session web; open web from mac"
+        );
     }
 
     #[test]

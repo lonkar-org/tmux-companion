@@ -50,6 +50,10 @@ entry per phase of the comrades port.
 
 ### Fixed
 
+- `prefix @` inside a mirror leaves the mirror on its session. It switched the
+  mirror's client on the host to the new session, so the mirror showed the
+  promoted pane under the old session's name and the old session's other
+  windows were in no mirror at all.
 - The status line no longer reads as the question of a claude session with a
   name. claude writes the name into the rule above its input box, and that
   rule wasn't taken for one. grok's box is cut off the same way now.

@@ -1594,6 +1594,105 @@ fn a_rename_on_the_host_carries_through_to_the_mirror() {
     let _ = client.wait();
 }
 
+/// `prefix @` inside a mirror: the pane becomes a session of its own on B,
+/// and the mirror's client on B stays on the grouped session it was showing.
+/// It moved to the new session, so the mirror of `api` on A showed the
+/// promoted pane and `api`'s other windows were in no mirror at all.
+#[test]
+fn promoting_a_pane_inside_a_mirror_leaves_the_mirror_where_it_was() {
+    let Some(p) = Pair::start("promote") else {
+        return;
+    };
+    let w2 = p.b.root.join("home/w2");
+    std::fs::create_dir_all(&w2).expect("w2");
+    p.b.must(&p.bin, &["new-session", "-d", "-s", "api"]);
+    p.b.must(
+        &p.bin,
+        &[
+            "new-window",
+            "-d",
+            "-t",
+            "=api:",
+            "-c",
+            &w2.display().to_string(),
+        ],
+    );
+    p.a_config(
+        &p.fake_ssh(),
+        "poll_secs = 1\n[project]\ndirs_source = \"none\"",
+    );
+    p.a.must(&p.bin, &["new-session", "-d", "-s", "here"]);
+    let (out, err, ok) = p.a(&["sessions", "start", "api@b", "--detach"]);
+    assert!(ok, "{out}{err}");
+    let mut client = p.a_client("api@b");
+    let mut found = None;
+    wait_until(
+        15,
+        || {
+            found = grouped_on_b(&p, "api");
+            found.is_some()
+        },
+        || p.b.tmux(&p.bin, &["list-sessions"]).0,
+    );
+    let (grouped, _) = found.expect("grouped");
+    let client_on_b = || {
+        p.b.tmux(&p.bin, &["list-clients", "-F", "#{client_session}"])
+            .0
+    };
+    wait_until(15, || client_on_b().trim() == grouped, client_on_b);
+    let session_id = p.b.must(
+        &p.bin,
+        &[
+            "display-message",
+            "-p",
+            "-t",
+            &format!("={grouped}:"),
+            "#{session_id}",
+        ],
+    );
+    let windows = p.b.must(
+        &p.bin,
+        &["list-windows", "-t", "=api", "-F", "#{window_index}"],
+    );
+    let second = windows.lines().nth(1).expect("two windows").to_string();
+    let pane = pane_id(&p.b, &p.bin, &format!("=api:{second}"));
+
+    // What `prefix @` runs on B, from the mirror's client.
+    let mut cmd = Command::new(binary());
+    cmd.args(["promote", "--pane", &pane]);
+    p.b.env(&mut cmd, &p.bin);
+    cmd.env(
+        "TMUX",
+        format!(
+            "{},1,{}",
+            p.b.tmux_sock().display(),
+            session_id.trim().trim_start_matches('$')
+        ),
+    );
+    let o = cmd.output().expect("promote runs");
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert!(
+        o.status.success(),
+        "{out}{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    let (_, machine) = grouped_on_b(&p, "api").expect("still grouped");
+    assert_eq!(
+        out.trim(),
+        format!("{pane} is now session w2; open w2 from {machine}")
+    );
+    assert!(p.b.tmux(&p.bin, &["has-session", "-t", "=w2"]).2);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(client_on_b().trim(), grouped, "the mirror's client moved");
+    let left = p.b.must(
+        &p.bin,
+        &["list-windows", "-t", "=api", "-F", "#{window_index}"],
+    );
+    assert_eq!(left.lines().count(), 1, "{left}");
+    let _ = client.kill();
+    let _ = client.wait();
+}
+
 /// A theme on B reaches the mirror of `api` on A: B's own theme, which A
 /// doesn't have, painted from the settings B sends and written to A's themes
 /// directory, and then B's next pick, followed.
