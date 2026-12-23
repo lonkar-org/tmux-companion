@@ -25,7 +25,7 @@
 # bytes until somebody changes it on purpose, and .github/dependabot.yml is
 # what does that, as a pull request. Resolve one by hand with
 #   docker buildx imagetools inspect rust:1-alpine
-FROM rust:1-alpine@sha256:18f976945a72e7862f00f6aa3b3c96e4abb0db4316dbb098498b0eb1b936c915 AS build
+FROM rust:1-alpine@sha256:1906bb6dd3d6de828a5b0707f06fb35c1f1de4e79c3bceb0193df54e7caa6d32 AS build
 RUN apk add --no-cache musl-dev
 WORKDIR /src
 # Cargo.lock and the manifest first, then every dependency fetched, so a
@@ -47,7 +47,7 @@ RUN cargo build --release --locked && strip target/release/tmux-companion
 
 
 # ── The playground ──────────────────────────────────────────────────────────
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 # git, because the status bar's largest segment reads it. neovim and zsh
 # because the tour opens both. zoxide because the project picker asks it which
