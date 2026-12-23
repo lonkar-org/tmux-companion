@@ -509,10 +509,10 @@ fn a_host_links_on_demand_and_lists_its_sessions() {
     for dir in [&p.dir, &home_b] {
         assert!(!dir.join("pwned").exists(), "a session name ran something");
     }
-    assert!(
-        p.a.state().join("hosts/b.bin").exists(),
-        "the answer is kept on disk"
-    );
+    // The daemon writes the file after it lets go of the state lock, so
+    // `hosts` can list the sessions a moment before the file is there.
+    let kept = p.a.state().join("hosts/b.bin");
+    wait_for(5, "the answer is kept on disk", || kept.exists());
 
     let (doctor, _, _) = p.a(&["doctor"]);
     let line = doctor
