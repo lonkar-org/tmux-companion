@@ -3159,6 +3159,65 @@ A prefix the lookup cannot place draws a catch-all glyph with the name whole.
 .Ic [git] branch_icon_matching = false
 turns the lookup off, and so does the ascii glyph preset, since a looked-up
 glyph has no 7-bit form.
+.Sh SHELL COMPLETION
+Tab completes every command, flag and argument value in bash, zsh and fish.
+The shell asks this binary on each Tab, so what it offers is always the
+installed version's own command line.
+.Bl -tag -width Ds
+.It Ic completions Ar shell
+Print the lines that register completion for
+.Ar shell :
+.Cm bash ,
+.Cm zsh
+or
+.Cm fish .
+The same lines come from
+.Ql COMPLETE= Ns Ar shell Nm .
+Source them from the shell's startup file rather than saving them, so an
+upgrade never leaves an old script calling a new binary:
+.Bd -literal -offset indent
+source <(tmux-companion completions zsh)    # in .zshrc, after compinit
+source <(tmux-companion completions bash)   # in .bashrc
+tmux-companion completions fish | source    # in config.fish
+.Ed
+.Pa scripts/install.sh
+installs a loader for each shell that does this.
+.El
+.Pp
+Fixed lists complete styles, earcon events, search kinds, key layers, shells, shade
+rungs, colour names and click ranges.
+The daemon, asked once over its socket per Tab, gives tmux session names, pane ids
+with where each pane is and what it runs, hosts and each host's sessions,
+the streams
+.Ic media stop
+takes, and the directories the project source last listed.
+Files give snapshot stamps, saved layouts, a
+.Ql z
+or
+.Ql cdr
+database, each host's last session list, and
+.Ic [[hosts]]
+in config.toml.
+Directory and file arguments complete as paths.
+.Pp
+Completion never starts the daemon, never opens a link to a host and never
+prints anything but candidates.
+With no daemon running it offers what files and fixed lists give and nothing
+else, since it won't ask tmux.
+The daemon answers from the pane list its own loops read, reading one itself
+only when that list is more than 30 seconds old.
+.Pp
+Text that names something new, a duration, a number, a pattern or a path on
+another host completes to nothing.
+.Ql docs/dev/completion.md
+lists every argument and how it completes.
+.Pp
+Candidates are plain words.
+zsh lists each with its description after
+.Ql -- ,
+one line each, and fish the same with a tab; bash lists the words alone.
+None of them carries an icon, so a screen reader hears the words and nothing
+it'd have to skip.
 .Sh DIAGNOSTICS
 .Bl -tag -width Ds
 .It Ic update Op Fl -check | Fl -force
@@ -3431,6 +3490,12 @@ is
 .El
 .Sh ENVIRONMENT
 .Bl -tag -width TMUX_COMPANION_TMUX_CONF -compact
+.It Ev COMPLETE
+set by the completion lines to a shell's name: the binary prints candidates
+for the words after
+.Ql --
+and exits.
+A value that names no shell is ignored
 .It Ev TMUX_COMPANION_CONFIG
 a configuration file, before the search order
 .It Ev TMUX_COMPANION_SOCK

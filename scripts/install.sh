@@ -101,6 +101,7 @@ build_from_source() {
   install -m 755 "$here/target/release/$BIN" "$DEST/$BIN"
   say "installed $DEST/$BIN"
   install_manual "$here/docs/$BIN.1"
+  install_completions
   hint_setup
 }
 
@@ -113,6 +114,36 @@ install_manual() {
   mkdir -p "$PREFIX/share/man/man1"
   install -m 644 "$page" "$PREFIX/share/man/man1/$BIN.1"
   say "installed the manual to $PREFIX/share/man/man1/$BIN.1"
+}
+
+# Tab completion: a loader per shell where that shell looks on its own, each
+# asking the installed binary for its registration when the shell loads it.
+# A loader rather than the generated script, because the script calls the
+# binary on every Tab and the two have to match: a saved one goes stale on
+# the next upgrade, a loader cannot. Written by this script, never generated
+# from the binary, so an install never runs the thing it installed.
+#
+# bash-completion reads share/bash-completion/completions/<command> on first
+# Tab; zsh autoloads _<command> from share/zsh/site-functions when that is on
+# fpath; fish reads share/fish/vendor_completions.d. For a ~/.local prefix
+# zsh's fpath usually lacks it, which the last line says.
+install_completions() {
+  local bin="$DEST/$BIN" dir
+  dir="$PREFIX/share/bash-completion/completions"
+  mkdir -p "$dir"
+  printf '%s\n' "# Tab completion for $BIN, written by install.sh." \
+    "source <(COMPLETE=bash '$bin')" >"$dir/$BIN"
+  dir="$PREFIX/share/zsh/site-functions"
+  mkdir -p "$dir"
+  printf '%s\n' "#compdef $BIN" "# Tab completion for $BIN, written by install.sh." \
+    "source <(COMPLETE=zsh '$bin')" \
+    '_clap_dynamic_completer_tmux_companion "$@"' >"$dir/_$BIN"
+  dir="$PREFIX/share/fish/vendor_completions.d"
+  mkdir -p "$dir"
+  printf '%s\n' "# Tab completion for $BIN, written by install.sh." \
+    "COMPLETE=fish '$bin' | source" >"$dir/$BIN.fish"
+  say "installed Tab completion for bash, zsh and fish under $PREFIX/share"
+  say "zsh: if Tab does nothing, add $PREFIX/share/zsh/site-functions to fpath before compinit"
 }
 
 if [ "$BUILD_ONLY" = 1 ]; then
@@ -186,6 +217,7 @@ say "installed $VERSION to $DEST/$BIN"
 # Shipped in the archive beside the binary since v0.1.0; an older archive
 # without it installs the binary alone rather than failing.
 install_manual "$TMP/$BIN.1"
+install_completions
 
 case ":$PATH:" in
   *":$DEST:"*) ;;

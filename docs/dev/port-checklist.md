@@ -204,3 +204,7 @@ pid.
   host plays or shows on the machine looking at it through a mirror session,
   from a loopback HTTP/1.1 gateway that reads it over the link.
   `docs/dev/design-remote-media.md` is the spec; nothing to port.
+- `completions SHELL` is new: Tab completion for every command, flag and
+  value, through clap_complete's dynamic registration and one `__complete`
+  request to the daemon per Tab. `docs/dev/completion.md` has the table;
+  nothing to port.

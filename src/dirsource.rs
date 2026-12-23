@@ -94,6 +94,18 @@ impl DirsSource {
         }
     }
 
+    /// The directories a source that keeps a plain file knows, read from
+    /// that file here, or `None` for a source that runs a command. For shell
+    /// completion, which may read a file on every Tab but never starts a
+    /// process.
+    pub fn list_from_file(&self, home: &str) -> Option<Vec<String>> {
+        let text = std::fs::read_to_string(self.data_file(home)?).unwrap_or_default();
+        Some(match self {
+            Self::Z => parse_z(&text),
+            _ => parse_cdr(&text),
+        })
+    }
+
     /// The file whose modification time says this source's answer changed,
     /// for a source that runs a command and keeps a database.
     ///

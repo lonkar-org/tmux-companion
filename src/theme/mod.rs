@@ -391,6 +391,11 @@ const BASE_NAMES: [(&str, (u8, u8, u8)); 16] = [
     ("brwhite", (0xff, 0xff, 0xff)),
 ];
 
+/// The colour names tmux takes, base and bright, in palette order.
+pub fn colour_names() -> impl Iterator<Item = &'static str> {
+    BASE_NAMES.iter().map(|(name, _)| *name)
+}
+
 /// Resolve any colour a theme file can carry.
 ///
 /// A palette index (`colour125` or `color125`), one of the base names, or a

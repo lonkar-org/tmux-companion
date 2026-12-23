@@ -16,6 +16,9 @@ use tmux_companion::cli::{Cli, Cmd, run};
 /// spawn.  The server keeps the multi-threaded runtime: it fans segments out
 /// across `spawn_blocking` and `tokio::join!`.
 fn main() -> anyhow::Result<()> {
+    // A Tab in a shell with completion registered: answer with candidates
+    // and exit, before anything else can print.
+    tmux_companion::completion::complete_from_env();
     tmux_companion::trace::mark("main");
     let cli = Cli::parse();
 

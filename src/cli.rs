@@ -736,6 +736,13 @@ pub enum Cmd {
         #[command(subcommand)]
         action: ConfigAction,
     },
+
+    /// Print the lines that give a shell Tab completion for every command,
+    /// flag and value: `source <(tmux-companion completions zsh)` in .zshrc
+    Completions {
+        /// bash, zsh or fish
+        shell: crate::completion::Shell,
+    },
 }
 
 /// What `keys` can do besides open the bindings picker.
@@ -1108,6 +1115,7 @@ pub async fn run(command: Cmd) -> anyhow::Result<()> {
         // the config it started with, and the question here is what a *fresh*
         // read of the file says, which is what somebody debugging one wants.
         Cmd::Config { action } => run_config(action)?,
+        Cmd::Completions { shell } => print!("{}", crate::completion::registration(shell)),
         Cmd::Keys {
             action: Some(action),
             ..

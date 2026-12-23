@@ -104,6 +104,8 @@ pub mod client;
 #[doc(hidden)]
 pub mod close;
 #[doc(hidden)]
+pub mod completion;
+#[doc(hidden)]
 pub mod config;
 #[doc(hidden)]
 pub mod dirsource;

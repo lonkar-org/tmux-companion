@@ -5706,3 +5706,96 @@ fn sessions_continue_goes_back_to_the_session_last_left() {
     let (out, _, _) = t.run_outside(&["sessions", "continue", "--last", "--print"]);
     assert_eq!(out.trim_end(), "third\tyoungest");
 }
+
+/// Tab completion asks the daemon for live values, and with no daemon offers
+/// only what is cheap, without starting one.
+///
+/// Driven the way bash's registration calls the binary: `COMPLETE=bash`, the
+/// words after `--`, and the index of the one being completed.
+#[test]
+fn completion_offers_live_values_and_never_starts_a_daemon() {
+    let Some(t) = Tmux::start("complete") else {
+        return;
+    };
+    std::fs::write(
+        t.sandbox.join("config/tmux-companion/config.toml"),
+        "[[hosts]]\nname = \"vm\"\ncommand = [\"ssh\", \"vm\"]\nlink = \"off\"\n",
+    )
+    .unwrap();
+    let complete = |words: &[&str]| -> Vec<String> {
+        let mut cmd = Command::new(&t.binary);
+        cmd.arg("--").arg("tmux-companion").args(words);
+        t.env(&mut cmd);
+        cmd.env("COMPLETE", "bash")
+            .env("_CLAP_COMPLETE_INDEX", words.len().to_string())
+            .env("_CLAP_IFS", "\n");
+        let o = cmd.output().expect("the binary runs");
+        assert!(
+            o.stderr.is_empty(),
+            "completion printed to stderr: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        String::from_utf8_lossy(&o.stdout)
+            .lines()
+            .map(str::to_string)
+            .collect()
+    };
+
+    // No daemon: the configured host, a fixed list, no sessions, and still
+    // no daemon afterwards.
+    assert!(
+        complete(&["hosts", "connect", ""]).contains(&"vm".to_string()),
+        "{:?}",
+        complete(&["hosts", "connect", ""])
+    );
+    assert_eq!(complete(&["click", "ag"]), ["agents"]);
+    assert!(
+        complete(&["panes", "-t", ""])
+            .iter()
+            .all(|c| c.starts_with('-'))
+    );
+    assert!(
+        !t.daemon_sock.exists(),
+        "completing started a daemon at {}",
+        t.daemon_sock.display()
+    );
+
+    // A session, and a daemon to ask.
+    t.session("api", &t.sandbox);
+    let (_, err, ok) = t.run(&["noop"]);
+    assert!(ok, "noop failed: {err}");
+    assert!(
+        t.until(10, |_| complete(&["panes", "-t", ""])
+            .contains(&"api".to_string())),
+        "the session never completed: {:?}",
+        complete(&["panes", "-t", ""])
+    );
+    assert_eq!(complete(&["search", "--target", "a"]), ["api"]);
+    let pane = t.must(&["display-message", "-p", "-t", "api", "#{pane_id}"]);
+    assert!(
+        complete(&["kill", "--pane", "%"]).contains(&pane),
+        "{pane} not in {:?}",
+        complete(&["kill", "--pane", "%"])
+    );
+    assert_eq!(complete(&["media", "open", "v"]), ["vm:"]);
+    assert_eq!(complete(&["comp"]), ["completions"]);
+
+    // `COMPLETE` set by something else, to a value that names no shell,
+    // leaves every command working as usual.
+    let mut cmd = Command::new(&t.binary);
+    cmd.args(["config", "path"]);
+    t.env(&mut cmd);
+    let o = cmd.env("COMPLETE", "1").output().expect("the binary runs");
+    assert!(
+        o.status.success(),
+        "COMPLETE=1 broke a command: {}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+
+    // What a shell's startup file sources.
+    for shell in ["bash", "zsh", "fish"] {
+        let (out, err, ok) = t.run(&["completions", shell]);
+        assert!(ok, "completions {shell} failed: {err}");
+        assert!(out.contains("COMPLETE"), "{shell}: {out}");
+    }
+}

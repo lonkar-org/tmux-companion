@@ -21,6 +21,13 @@ entry per phase of the comrades port.
 - A host's busy agents are counted in the brief and listed by `b`, and its
   agents' recaps come over the link. Both need this build on the host too;
   until then the brief's first line says `busy on vm not counted`.
+- Tab completion for bash, zsh and fish, values included: session names,
+  pane ids, hosts and each host's sessions, `media open HOST:`, streams,
+  snapshot stamps, saved layouts, project directories, fixed lists and paths.
+  `source <(tmux-companion completions zsh)` turns it on and
+  `scripts/install.sh` installs a loader for each shell. It asks the daemon's
+  socket once per Tab and never starts a daemon or opens a host link.
+  `docs/dev/completion.md` lists how each argument completes.
 
 ### Changed
 

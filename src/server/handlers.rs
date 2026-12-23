@@ -750,6 +750,10 @@ pub async fn dispatch(req: Request, state: Arc<Mutex<ServerState>>) -> Response 
             Ok(args) => link_segments(&args.session, &state).await,
             Err(e) => Err(e),
         },
+        // What a Tab in a shell completes from: sessions, panes, hosts,
+        // streams and project directories, all from what is held here.
+        "__complete" => serde_json::to_string(&crate::completion::facts(&state).await)
+            .map_err(|e| anyhow::anyhow!("{e}")),
         other => Err(anyhow::anyhow!("unknown command: {}", other)),
     };
 

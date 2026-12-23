@@ -48,6 +48,11 @@ path = "src/main.rs"
 
 [dependencies]
 clap        = { version = "4.5",  features = ["derive"] }
+# Tab completion: the shell calls this binary for candidates on each Tab
+# (src/completion.rs), so no script on disk drifts from the parser. The
+# dynamic engine is behind `unstable-dynamic`, which may change in a minor
+# release, hence the tilde: patch releases only, a 4.7 is a decision.
+clap_complete = { version = "~4.6.12", features = ["unstable-dynamic"] }
 tokio       = { version = "1.40", features = ["full"] }
 serde       = { version = "1.0",  features = ["derive"] }
 serde_json  = "1.0"
