@@ -3,7 +3,11 @@
 Kept in the shape [keep a changelog](https://keepachangelog.com) suggests, one
 entry per phase of the comrades port.
 
-## Unreleased
+## 0.13.0 - 2026-12-25
+
+The brief (`prefix b`) lists every agent that stopped, on every machine, in pages of six with a filter, and `brief --print` reads the same list top to bottom for a screen reader. Tab completes every command, flag and value in bash, zsh and fish, session names and each host's sessions included. A host needs 0.13.0 too before its busy agents and recaps show in the brief, and a 0.12.0 host still links meanwhile.
+
+`tmux-companion update` gets you there from 0.12.0. It doesn't install the completion loaders, `scripts/install.sh` does, or `source <(tmux-companion completions zsh)` in your shell's startup file.
 
 ### Added
 
